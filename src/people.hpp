@@ -1,0 +1,267 @@
+// The people in the bucket, with nothing of the game in it (tests/rule_test.cpp). A person is what was read off them: every
+// piece with its place on the body, and their body controls. What of it may go on Lucia is worked out here, each time anew:
+// a file is never trusted. Adult women only: no child of the game (by its model and its parts) and nobody of a child's size.
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+#include <cmath>
+#include <cstdio>
+#include <istream>
+#include <ostream>
+#include <string>
+#include "game_owned.hpp"
+#include "people_tables.hpp"
+#include "skin_pieces.hpp"
+#include "rule.hpp"
+
+namespace people {
+constexpr uint32_t P_FACE = 0xea24b45e, P_HEAD = 0x378ad10c, P_UPPER = 0x3817131d, P_LOWER = 0x44925bfd, P_TEETH = 0x96edae5c, P_COMMON = 0xf87ba513, P_BROW_COLOUR = 0xbc5d1108;
+constexpr float MIN_STATURE = 1.29f;  // under every size seen on an adult of the game
+constexpr uint32_t BASE = 0x44e21c90;
+
+struct Piece {
+    uint32_t h = 0, v = 0, place = 0;  // place 0: not known yet
+};
+struct Tint {
+    uint32_t id = 0;
+    int zone = 0, pct = 0;
+};
+struct Person {
+    std::string file, name;
+    uint64_t model = 0;
+    uint32_t outfit = 0;  // the outfit of theirs their pieces come with; 0: not known, the model's first
+    float stature = 0;
+    std::vector<Piece> items;
+    std::vector<std::pair<uint32_t, float>> dofs;
+    std::map<uint32_t, float> sliders;  // (till 0.5.0 the user's sliders were kept per person: read once, then they are in active.txt)
+    bool marks = true;                  // freckles, moles, age spots
+    bool layers = false;                // skin layers nobody has named: they can be tattoos
+    std::vector<Tint> skin;             // the flushes and tans the game put on them (skin.hpp)
+    bool seen = false;                  // ... looked at: it may be none
+    bool female = false;                // the game said so when they were saved (people who are not in WOMEN)
+    bool builtin = false;               // the salon woman of donor.txt, and Lucia herself
+    bool plain = false;                 // Lucia herself
+    bool bring[4] = {true, true, true, true};  // what of hers comes across with "Put on Lucia": head and body, proportions, freckles, tan
+};
+struct Fit {
+    rule::Donor donor;
+    std::string no;        // why their look cannot go on Lucia; empty: it can
+    int marks = 0, layers = 0;  // how many of these they have
+    Row left;              // what stays off, for the log
+};
+
+inline const tables::Woman* woman(uint64_t model)
+{
+    const auto* e = std::end(tables::WOMEN);
+    const auto* it = std::lower_bound(std::begin(tables::WOMEN), e, model, [](const tables::Woman& w, uint64_t m) { return w.model < m; });
+    return it != e && it->model == model ? it : nullptr;
+}
+inline uint32_t known_place(uint32_t h) { return rule::place_of(h); }
+inline int place_kind(uint32_t place)
+{
+    const auto* e = std::end(tables::PLACES);
+    const auto* it = std::lower_bound(std::begin(tables::PLACES), e, place, [](const tables::PlaceKind& p, uint32_t x) { return p.place < x; });
+    return it != e && it->place == place ? it->kind : 0;
+}
+
+// "" when this is an adult woman, else what to tell the user. Who it is does not matter: any woman of the game can be used,
+// listed by name or not. A child never: the game's children are known by their models and by their parts, and a body of a
+// child's size is refused whoever it is. A size that could not be read is a no.
+inline std::string allowed(const Person& p)
+{
+    if (!p.model || p.items.size() < 3)
+        return "They could not be read.";
+    if (std::binary_search(std::begin(tables::CHILD_MODELS), std::end(tables::CHILD_MODELS), p.model))
+        return "Only adults can be used.";
+    for (const auto& i : p.items)
+        if (rule::in(tables::CHILD, i.h))
+            return "Only adults can be used.";
+    if (!woman(p.model) && !p.female)
+        return "Only women can be used.";
+    if (!(p.stature >= MIN_STATURE && p.stature < 2.f))
+        return "Not certain to be an adult.";
+    return "";
+}
+
+// What of their pieces goes on Lucia. Places not known yet are filled in by the caller first (the game knows them while the
+// person is in memory). Clothes, badges, jewellery, hair, makeup, nails, tattoos and body hair never do.
+inline Fit fit(const Person& p, const rule::Kinds& kinds)
+{
+    Fit f;
+    if (f.no = allowed(p); !f.no.empty())
+        return f;
+    rule::Donor& d = f.donor;
+    d.model = p.model;
+    bool teeth = false, common = false;
+    for (const auto& i : p.items) {
+        const uint32_t place = i.place ? i.place : known_place(i.h);
+        const bool head = rule::in(tables::HEADS, i.h), body = rule::in(tables::BODY_MESHES, i.h);
+        const int look = kinds.of(i.h);
+        int kind = head || body ? 1 : rule::clothing(i.h) ? 3 : place_kind(place);
+        // a piece the salon tables name: only lashes and skin details are the body's
+        if (kind != 3 && look >= 0 && !(look >= 8 && look <= 10) && !(look >= 34 && look <= 43 && look != 35 && look != 37 && look != 42))
+            kind = 3;
+        if (kind == 0 && place)
+            ++f.layers;
+        if (kind == 2)
+            ++f.marks;
+        if (kind == 3 || (kind == 0 && (!place || !p.layers)) || (kind == 2 && (!p.marks || skin_tables::carried_by(i.h)))) {  // (freckles the skin pickers can show go on as their layer, not as her piece)
+            f.left.push_back({i.h, i.v});
+            continue;
+        }
+        if (rule::has(d.core, i.h))
+            continue;
+        d.core.push_back({i.h, i.v});
+        teeth |= place == P_TEETH, common |= place == P_COMMON;
+        if (place == P_FACE)
+            d.face = i.h;
+        if (place == P_HEAD)  // by where it goes: the lists of heads and bodies do not have everybody's
+            d.at_head = i.h;
+        else if (place == P_UPPER)
+            d.at_upper = i.h;
+        else if (place == P_LOWER)
+            d.at_lower = i.h;
+        if (place == P_BROW_COLOUR)  // a brow colour of the game's goes over it
+            d.under.insert(i.h);
+    }
+    if (!teeth)  // hers were left off (a grill) or not read: the ones nearly everybody has
+        d.core.push_back({0x9a20772d, BASE});
+    if (!common && !rule::has(d.core, 0xadb206b7))
+        d.core.push_back({0xadb206b7, BASE});
+    if (const auto why = d.check(); !why.empty())
+        f.no = d.head ? "No whole body was found on her: only her proportions can be copied." : "No head piece was found on her: only her proportions can be copied.";
+    else if (!d.face)
+        f.no = "Her eyes were not found: only her proportions can be copied.";
+    return f;
+}
+// Body controls that are a person's shape: fat and muscle are the game's.
+inline std::vector<std::pair<uint32_t, float>> shape(const Person& p)
+{
+    std::vector<std::pair<uint32_t, float>> s;
+    for (const auto& [id, v] : p.dofs)
+        if (std::isfinite(v) && std::fabs(v) <= 2.f && !rule::in(GAME_OWNED, id))
+            s.emplace_back(id, v);
+    return s;
+}
+
+// The named sliders of the menu, by part of the body: one control for more, one for less. Fat and muscle are the game's (what
+// she eats, how she trains) till the user moves one.
+struct Slider {
+    uint32_t up, down;  // down 0: one control for both ways
+    const char* name;
+    int tab;
+    bool game() const { return rule::in(GAME_OWNED, up); }
+};
+inline constexpr const char* TABS[] = {"Chest", "Waist", "Hips", "Legs", "Arms", "Back"};
+inline constexpr Slider SLIDERS[] = {
+    {0x377b0101, 0x48f90678, "Breast size", 0},       {0xf9bc636e, 0x12b6dd5f, "Breast height", 0},    {0xb3e7142f, 0x36c800c8, "Breasts apart", 0},
+    {0x8a7d0c78, 0xb2efcb7f, "Breast roundness", 0},  {0xf9dc7b4c, 0xc7717edf, "Cleavage", 0},         {0xa064c82b, 0x9b89a2b0, "Chest height", 0},
+    {0xfbc18785, 0x47164eb7, "Chest fat", 0},         {0xf8ca1901, 0, "Chest muscle", 0},
+    {0xa1aede2a, 0, "Belly roundness", 1},            {0xefc858c0, 0x74a5940e, "Belly fat", 1},        {0x860a629a, 0, "Belly muscle", 1},
+    {0xb0c81e7f, 0x9ffec641, "Love handles fat", 1},  {0x3f088cd7, 0, "Love handles muscle", 1},
+    {0x6c83d62b, 0, "Hip width", 2},                  {0xa64a2b22, 0xee16a69c, "Hip height", 2},       {0x5a502ae2, 0, "Butt size", 2},
+    {0x0978bf99, 0x596b89f1, "Hip fat", 2},           {0xfc1aaed3, 0, "Hip muscle", 2},                {0xb65f7951, 0x1d70bfc2, "Butt fat", 2},
+    {0x2267feeb, 0, "Butt muscle", 2},
+    {0x525a6395, 0x7636ca63, "Thigh fat", 3},         {0x9e37dc2e, 0, "Thigh muscle", 3},              {0x4c92b04a, 0xb3925c52, "Calf fat", 3},
+    {0x798aa11f, 0, "Calf muscle", 3},
+    {0x6d8264ca, 0xfb039566, "Shoulder fat", 4},      {0xab82da7b, 0, "Shoulder muscle", 4},           {0xc8a41369, 0x5a7029e5, "Upper arm fat", 4},
+    {0x37657a6b, 0, "Upper arm muscle", 4},           {0xc0fd5915, 0, "Biceps", 4},                    {0xa981e727, 0, "Triceps", 4},
+    {0x7e5f130b, 0x49c5ac98, "Forearm fat", 4},       {0x33c4e1ea, 0, "Forearm muscle", 4},
+    {0x722b3991, 0xe79422cf, "Back fat", 5},          {0x083e8443, 0, "Back muscle", 5},               {0x334633c1, 0xefc4dbff, "Neck fat", 5},
+    {0x97d111cf, 0, "Neck muscle", 5}};
+inline float slider_of(const std::map<uint32_t, float>& shape, const Slider& s)
+{
+    const auto a = shape.find(s.up), b = shape.find(s.down);
+    return (a == shape.end() ? 0.f : a->second) - (b == shape.end() ? 0.f : b->second);
+}
+inline void slide(std::map<uint32_t, float>& own, const Slider& s, float v)
+{
+    v = std::clamp(std::round(v * 20.f) / 20.f, -1.f, 1.f);
+    if (!s.down)
+        own[s.up] = v == 0 ? 0.f : v;
+    else
+        own[s.up] = v > 0 ? v : 0.f, own[s.down] = v < 0 ? -v : 0.f;
+}
+
+inline std::string clean_name(const std::string& s)
+{
+    std::string o;
+    for (const char c : s)
+        if (static_cast<unsigned char>(c) >= 32 && static_cast<unsigned char>(c) < 127 && o.size() < 40)
+            o += c;
+    const auto a = o.find_first_not_of(' ');
+    return a == std::string::npos ? "" : o.substr(a, o.find_last_not_of(' ') - a + 1);
+}
+inline void write(std::ostream& f, const Person& p)
+{
+    char b[96];
+    f << "# A person of the bucket. Checked every time it is used.\nname " << p.name << "\n";
+    snprintf(b, sizeof b, "model %016llx\noutfit %08x\nstature %.4f\nmarks %d\nlayers %d\n", static_cast<unsigned long long>(p.model), p.outfit, p.stature, p.marks, p.layers), f << b;
+    if (p.female)
+        f << "female 1\n";
+    if (!p.bring[0] || !p.bring[1] || !p.bring[2] || !p.bring[3])
+        f << "bring " << p.bring[0] << " " << p.bring[1] << " " << p.bring[2] << " " << p.bring[3] << "\n";
+    for (const auto& i : p.items)
+        snprintf(b, sizeof b, "item %08x:%08x %08x\n", i.h, i.v, i.place), f << b;
+    for (const auto& [id, v] : p.dofs)
+        snprintf(b, sizeof b, "dof %08x %.6f\n", id, v), f << b;
+    if (p.seen)
+        f << "skin seen 2\n";
+    for (const auto& t : p.skin)
+        snprintf(b, sizeof b, "tint %08x %d %d\n", t.id, t.zone, t.pct), f << b;
+}
+inline Person read(std::istream& f)
+{
+    Person p;
+    std::string l;
+    while (std::getline(f, l)) {
+        unsigned a = 0, b = 0, c = 0;
+        unsigned long long m = 0;
+        float x = 0;
+        int n = 0;
+        if (l.rfind("name ", 0) == 0)
+            p.name = clean_name(l.substr(5));
+        else if (sscanf(l.c_str(), "model %llx", &m) == 1)
+            p.model = m;
+        else if (sscanf(l.c_str(), "outfit %x", &a) == 1)
+            p.outfit = a;
+        else if (sscanf(l.c_str(), "stature %f", &x) == 1)
+            p.stature = std::isfinite(x) ? x : 0;
+        else if (sscanf(l.c_str(), "marks %d", &n) == 1)
+            p.marks = n != 0;
+        else if (int b4[4]; sscanf(l.c_str(), "bring %d %d %d %d", &b4[0], &b4[1], &b4[2], &b4[3]) == 4)
+            for (int k = 0; k < 4; ++k)
+                p.bring[k] = b4[k] != 0;
+        else if (sscanf(l.c_str(), "layers %d", &n) == 1)
+            p.layers = n != 0;
+        else if (sscanf(l.c_str(), "female %d", &n) == 1)
+            p.female = n != 0;
+        else if (sscanf(l.c_str(), "item %x:%x %x", &a, &b, &c) >= 2) {
+            if (a && p.items.size() < 255)
+                p.items.push_back({a, b, c});
+        } else if (sscanf(l.c_str(), "dof %x %f", &a, &x) == 2) {
+            if (std::isfinite(x) && std::fabs(x) <= 2.f && p.dofs.size() < 2000)
+                p.dofs.emplace_back(a, x);
+        } else if (int z = 0; sscanf(l.c_str(), "tint %x %d %d", &a, &z, &n) == 3) {
+            if (a && z >= 0 && z < 5 && n > 0 && n <= 100 && p.skin.size() < 16)
+                p.skin.push_back({a, z, n});
+        } else if (l.rfind("skin seen", 0) == 0)
+            p.seen = l.rfind("skin seen 2", 0) == 0;  // (1: before freckles and whole-zone tints counted; looked at again)
+        else if (sscanf(l.c_str(), "slider %x %f", &a, &x) == 2)
+            if (std::isfinite(x) && std::fabs(x) <= 2.f)
+                p.sliders[a] = x;
+    }
+    if (const auto* w = woman(p.model); w && p.name.empty())
+        p.name = clean_name(w->name);
+    return p;
+}
+// Nobody else's body may stay on Lucia when she changes: every piece the mod ever put on her that is not this donor's.
+inline void take_off_others(rule::Donor& d, const std::unordered_set<uint32_t>& worn, const std::unordered_set<uint32_t>& never)
+{
+    d.off = never;
+    d.off.insert(worn.begin(), worn.end());
+    for (const auto& i : d.core)
+        d.off.erase(i.h);
+    for (const uint32_t h : LUCIA_BODY)  // stock pieces: put in and taken out by the rule itself
+        d.off.erase(h);
+}
+}  // namespace people

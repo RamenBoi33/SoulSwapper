@@ -1,0 +1,37 @@
+# Who Lucia's head, skin and body come from: Pearl House Salon PG woman.
+# core = goes on Lucia; off = hers, but never goes on (and is taken off when an old saved look still has it);
+# #clothes = hers, ignored: Lucia's clothes are the game's.
+model 31f0e37aa5642885
+face 5404ee86            # the piece over her head: she is not whole without it
+off  a187dec1:44e21c90   # her hair
+core 806b7d17:44e21c90
+core 2d338191:44e21c90
+core 5404ee86:44e21c90
+core 9a20772d:44e21c90
+core adb206b7:44e21c90
+core e061fc53:44e21c90
+core 8ee41e40:44e21c90
+off  ed030e9a:44e21c90   # her brows
+core ca9a0cef:44e21c90
+core ba26c63b:44e21c90
+core c0177e17:44e21c90
+core 715e8f1f:44e21c90
+core 62edb869:44e21c90
+core 53f9a174:44e21c90
+core 776b20b8:44e21c90
+off  ca713fce:44e21c90   # her hair colour
+off  6c139bff:44e21c90   # skipped by the user
+core e3acef9d:44e21c90
+off  d9a525bc:44e21c90   # her nails
+off  c9db5eb7:44e21c90   # skipped by the user
+off  ec0f4e4c:44e21c90   # skipped by the user
+off  e7a1dcf3:44e21c90   # skipped by the user
+off  335236aa:44e21c90   # skipped by the user
+off  4221a841:44e21c90   # skipped by the user
+core 72c83830:44e21c90
+core e7a02faa:44e21c90
+#clothes bfb837e7:44e21c90   # clothes
+#clothes 0505c0fb:44e21c90   # clothes
+off  dcb7da30:d42fe87e   # her earrings
+#clothes 76bed32c:1e2f0834   # clothes
+#clothes 95cf7f85:44e21c90   # clothes

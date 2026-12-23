@@ -1,0 +1,225 @@
+// Her skin colour, by layers of ours entered in the game's table of layers.
+//  - Redder / paler: one layer per body zone (head, upper, lower) in the first place of a zone's list, which holds a tint
+//    without a mask, two numbers. The second is blood. The first turned skin blue when tried (0.5.0, where it was offered
+//    under a wrong name): it is the "Cold / blue tint" bar. The game's own people have 0.1 to 0.92 there.
+//  - Darker / lighter: one layer per zone (all five) in the skin's colour group, as tans are: melanin, through a mask. The
+//    game has none that covers a zone evenly, so ours names no mask but leaves the mask switched ON: for a texture that is
+//    not there the game hands out one of four stand-ins by the byte after the switch (0x144F4C6F0: white, black, clear, flat
+//    normal - made at 0x145BFE5xx), and 0 is the white one. (0.4.0 and Modmee switch the mask OFF: then the shader is given
+//    texture number 0 of the game's whole table, whatever that is - the pattern 0.4.0 drew.)
+//    The material has a second pigment number beside melanin, which Modmee calls the melanin blend (+0x84 of the
+//    material). It was a bar ("Pigment mix") up to 0.7.10. Seen in the game (the mod's owner): alone it shows
+//    only at her areolas; above 0 it darkens her and leaves a pale ring around the areolas whatever her skin colour; below
+//    0 it does little. It is no colour of its own: see second_of().
+// They live in memory of their own that is never given back: the game's lists may point there.
+// The way in (the table, the shape of its records) is Modmee's skin.inc (KLVS, Z-ROX).
+// Included inside skin.hpp's namespace. SPDX-License-Identifier: GPL-3.0-or-later
+namespace tone {
+inline const Site S_ALLOC16{0x04F97130, {0xba, 0x10, 0x00, 0x00, 0x00, 0xe9, 0x36, 0x50, 0xe0, 0xff}};
+constexpr uintptr_t RVA_BUCKETS = 0x0A9D6368, RVA_NBUCKETS = 0x0A9D6370, RVA_COUNT = 0x0A9D6378, RVA_RECORDS = 0x0A9D7548;
+constexpr int REDS = 3, DARKS = 5, ALL = REDS + DARKS, TEMPLATES = REDS + 1;
+// an even tint and nothing else, one per zone; then a flush on the head: one layer of the colour group that only tints
+constexpr uint32_t TEMPLATE[TEMPLATES] = {0xCFF7F1F3, 0xA0518DFE, 0x86E788E1, 0xA4EEE66A};
+constexpr int DARK_PLACE = 13;  // the three places of the skin's colour are alike
+constexpr size_t PRE = 0x58, REF = 0x80, LAY = 0x60, MAT = 0xB0, BLOCK = 0x10000;
+// At 100 %: redder, paler (the game's own go from -0.3 to 0.25); darker or lighter (0.5 is the whole width of the shader's
+// melanin axis, Modmee).
+constexpr float RED = 0.40f, PALE = -0.30f, MELANIN = 0.5f;
+constexpr uint32_t name(int i, int part) { return 0x4d560000u + static_cast<uint32_t>(part * 0x100 + i); }
+constexpr std::array<uint32_t, REDS> RED_ID = {name(0, 0), name(1, 0), name(2, 0)};
+constexpr std::array<uint32_t, DARKS> DARK_ID = {name(3, 0), name(4, 0), name(5, 0), name(6, 0), name(7, 0)};
+constexpr uint32_t id_at(int i) { return name(i, 0); }
+constexpr float melanin_of(int tone) { return MELANIN * static_cast<float>(tone < -100 ? -100 : tone > 100 ? 100 : tone) / 100.f; }  // darker above 0
+// The second pigment number of a layer that darkens: -2, as in every layer of the game's that puts melanin over a whole
+// part of the skin (its 64 tans: 0.19, -2, 0). With 0 there and anything above, her skin darkened and a pale ring stood
+// around the areolas. A layer without melanin, or one that lightens, has 0 as the game's have.
+constexpr float second_of(float melanin) { return melanin > 0 ? -2.f : 0.f; }
+constexpr float cold_of(int cold) { return static_cast<float>(cold < 0 ? 0 : cold > 100 ? 100 : cold) / 100.f; }
+constexpr float blood_of(int warm) { return warm > 0 ? RED * static_cast<float>(warm) / 100.f : -PALE * static_cast<float>(warm) / 100.f; }
+
+constexpr uint64_t MAGIC = 0x334e4f5450415753ull;
+struct Block {
+    uint64_t magic;
+    uintptr_t base;      // the game's array of records when ours were placed
+    uintptr_t pre[ALL];  // 0: not written
+    alignas(16) uint8_t ref[ALL][REF];
+    alignas(16) uint8_t lay[ALL][LAY];
+    alignas(16) uint8_t mat[ALL][MAT];
+    alignas(16) uint8_t area[1];
+};
+Block* g_block = nullptr;
+std::string g_failed;  // for the menu; empty: fine, or not tried yet
+double g_next = 0;
+std::atomic<float> g_melanin{0}, g_blood{0}, g_cold{0}, g_blend{0};  // what ours hold
+
+// The game finds a record as its array + a 32-bit number * 0x58: ours have to lie above the array, a whole number of records on.
+Block* block_above(uintptr_t base)
+{
+    MEMORY_BASIC_INFORMATION m{};
+    uintptr_t a = (base + 0x100000 + 0xffff) & ~uintptr_t(0xffff);
+    const uintptr_t end = base + PRE * 0xffff0000ull;
+    for (int n = 0; n < 200000 && a < end && VirtualQuery(reinterpret_cast<const void*>(a), &m, sizeof m); ++n) {
+        const uintptr_t to = reinterpret_cast<uintptr_t>(m.BaseAddress) + m.RegionSize;
+        const uintptr_t at = (std::max(a, reinterpret_cast<uintptr_t>(m.BaseAddress)) + 0xffff) & ~uintptr_t(0xffff);
+        if (m.State == MEM_FREE && at + BLOCK <= to)
+            if (void* p = VirtualAlloc(reinterpret_cast<void*>(at), BLOCK, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE))
+                return static_cast<Block*>(p);
+        if (to <= a)
+            break;
+        a = to;
+    }
+    return nullptr;
+}
+template <class T>
+void put(uint8_t* at, T v) { memcpy(at, &v, sizeof v); }
+// Our numbers into our layers: the game reads them when it next puts her skin together.
+void values(float melanin, float blood, float cold, float blend)
+{
+    g_melanin.store(melanin), g_blood.store(blood), g_cold.store(cold), g_blend.store(blend);
+    if (g_block)
+        for (int i = 0; i < ALL; ++i)
+            if (g_block->pre[i]) {
+                if (i < REDS)
+                    put(g_block->mat[i] + 0x78, cold), put(g_block->mat[i] + 0x88, blood);
+                else
+                    put(g_block->mat[i] + 0x80, melanin), put(g_block->mat[i] + 0x84, blend);
+            }
+}
+struct Copy {
+    uint8_t p[PRE], f[REF], l[LAY], m[MAT];
+};
+std::string copy_of(uintptr_t from, int place, Copy& c)
+{
+    uint8_t slot[29];
+    uintptr_t refs = 0, lay = 0, mat = 0;
+    if (!from || !safe_read(from + 0x18, slot, sizeof slot) || slot[place] > 28 || !rd(from + 0x40, refs) || refs < 0x10000)
+        return "the game's layer to copy is not there";
+    const uintptr_t ref = refs + size_t(slot[place]) * REF;
+    if (!rd(ref + 0x60, lay) || lay < 0x10000 || !rd(lay + 0x40, mat) || mat < 0x10000)
+        return "the game's layer to copy is not whole";
+    if (!safe_read(from, c.p, PRE) || !safe_read(ref, c.f, REF) || !safe_read(lay, c.l, LAY) || !safe_read(mat, c.m, MAT))
+        return "the game's layer to copy cannot be read";
+    return "";
+}
+// Record i: its layer, material and entry are ours, its place in the game's array is first + i.
+void place(Block& B, uintptr_t first, int i, Copy& c, int zone, int at)
+{
+    put(c.m + 0x74, name(i, 2));
+    put(c.l + 0x40, reinterpret_cast<uintptr_t>(B.mat[i])), put(c.l + 0x48, name(i, 1)), put(c.l + 0x4C, name(i, 2));
+    put(c.f + 0x60, reinterpret_cast<uintptr_t>(B.lay[i])), put(c.f + 0x68, name(i, 1)), put(c.f + 0x6C, 1.f), c.f[0x75] = 1;
+    memset(c.p + 0x18, 0xff, 29), c.p[0x18 + at] = 0;
+    put(c.p + 0x38, uint32_t{1}), put(c.p + 0x3C, uint32_t{1}), put(c.p + 0x40, reinterpret_cast<uintptr_t>(B.ref[i])), put(c.p + 0x48, name(i, 0));
+    c.p[0x50] = static_cast<uint8_t>(zone);
+    memcpy(B.mat[i], c.m, MAT), memcpy(B.lay[i], c.l, LAY), memcpy(B.ref[i], c.f, REF);
+    B.pre[i] = first + size_t(i) * PRE;
+    memcpy(reinterpret_cast<void*>(B.pre[i]), c.p, PRE);
+}
+// from: the game's own whole-zone tints of the three zones, then its layer of the colour group. "" or why not.
+std::string write(Block& B, uintptr_t base, const uintptr_t* from)
+{
+    const uintptr_t area = reinterpret_cast<uintptr_t>(B.area), end = reinterpret_cast<uintptr_t>(&B) + BLOCK;
+    const uintptr_t first = base + (area - base + PRE - 1) / PRE * PRE;
+    if ((base & 7) || area <= base || first + ALL * PRE > end || (first - base) / PRE + ALL > 0xffffffffull)
+        return "no place for our layers";
+    Copy c;
+    for (int z = 0; z < REDS; ++z) {
+        if (const auto why = copy_of(from[z], 0, c); !why.empty())
+            return why;
+        uint64_t names[4];
+        memcpy(&names[0], c.l, 8), memcpy(&names[1], c.m, 8), memcpy(&names[2], c.m + 0x10, 8), memcpy(&names[3], c.m + 0x20, 8);
+        if (c.p[0x50] != z || c.f[0x75] != 1 || names[0] || names[1] || names[2] || names[3])  // no mask, no texture
+            return "the game's layer to copy is not an even tint";
+        put(c.m + 0x78, g_cold.load()), put(c.m + 0x88, g_blood.load());
+        place(B, first, z, c, z, 0);
+    }
+    for (int z = 0; z < DARKS; ++z) {
+        if (const auto why = copy_of(from[REDS], 12, c); !why.empty())
+            return why;
+        for (int t = 0; t < 3; ++t)  // the material: no textures, our shift, full strength
+            put(c.m + 0x10 * t, uint64_t{0}), c.m[0x10 * t + 8] = 0;
+        put(c.m + 0x78, 1.f), put(c.m + 0x7C, 0.f), put(c.m + 0x80, g_melanin.load()), put(c.m + 0x84, g_blend.load()), put(c.m + 0x88, 0.f), put(c.m + 0xA0, 1.f), c.m[0xA8] = 4;
+        put(c.l, uint64_t{0}), c.l[8] = 1, c.l[9] = 0;  // the layer's mask: no name, switched on, stand-in 0 - the game's white texture
+        put(c.l + 0x50, 1.f), c.l[0x5C] = 4, c.l[0x5D] = static_cast<uint8_t>(z);
+        put(c.f + 0x18, uint64_t{0}), c.f[0x20] = 0;  // the entry: no mask of its own
+        c.f[0x74] = DARK_PLACE;
+        place(B, first, REDS + z, c, z, DARK_PLACE);
+    }
+    B.base = base;
+    return "";
+}
+uintptr_t game_alloc(size_t n)  // the game's own, as its table takes its nodes from: its own clearing gives them back
+{
+    __try {
+        return reinterpret_cast<uintptr_t (*)(size_t)>(g_base + S_ALLOC16.rva)(n);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
+// On the tick, once a second and after a load: ours are in the game's table. True when they had to be put there.
+bool keep()
+{
+    if (g_loading || g_now < g_next || !g_failed.empty())
+        return false;
+    g_next = g_now + 1;
+    const auto fail = [](const std::string& why) {
+        g_failed = "not possible (" + why + ").";
+        logf("skin colour: %s", why.c_str());
+        return false;
+    };
+    if (!site_ok(S_ALLOC16))
+        return fail("the game's code is not 1.0.2.1's");
+    uintptr_t base = 0, buckets = 0;
+    uint32_t nb = 0;
+    if (!rd(g_base + RVA_RECORDS, base) || !rd(g_base + RVA_BUCKETS, buckets) || !rd(g_base + RVA_NBUCKETS, nb) || base < 0x10000 || buckets < 0x10000 || !nb || nb > 0x100000)
+        return false;  // not filled yet
+    if (!g_block) {  // one of an earlier run of this DLL
+        char v[32] = {};
+        uint64_t magic = 0;
+        if (GetEnvironmentVariableA("LUCIA_MODELSWAP_TONE", v, sizeof v))
+            if (const auto a = static_cast<uintptr_t>(_strtoui64(v, nullptr, 16)); a >= 0x10000 && rd(a, magic) && magic == MAGIC)
+                g_block = reinterpret_cast<Block*>(a);
+    }
+    if (!g_block || g_block->base != base) {  // the first time, or the game's array is another now
+        uintptr_t from[TEMPLATES];
+        for (int z = 0; z < TEMPLATES; ++z)
+            if (!(from[z] = g_world.layer(TEMPLATE[z])))
+                return false;
+        Block* b = block_above(base);
+        if (!b)
+            return fail("no memory near the game's");
+        b->magic = MAGIC;
+        if (const auto why = write(*b, base, from); !why.empty()) {
+            VirtualFree(b, 0, MEM_RELEASE);  // nobody has seen it
+            return fail(why);
+        }
+        g_block = b;
+        char v[32];
+        snprintf(v, sizeof v, "%llx", static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(b)));
+        SetEnvironmentVariableA("LUCIA_MODELSWAP_TONE", v);
+    }
+    int added = 0;
+    for (int i = 0; i < ALL; ++i) {
+        const uint32_t h = id_at(i);
+        const uintptr_t there = g_world.layer(h);
+        if (there == g_block->pre[i])
+            continue;
+        if (there)
+            return fail("the game has a layer of the same number");
+        uintptr_t head = 0;
+        const uintptr_t bucket = buckets + size_t(h % nb) * 8, node = game_alloc(0x10);
+        if (!node || !rd(bucket, head))
+            return fail("the game's table cannot be added to");
+        put(reinterpret_cast<uint8_t*>(node), h), put(reinterpret_cast<uint8_t*>(node) + 4, static_cast<uint32_t>((g_block->pre[i] - base) / PRE));
+        put(reinterpret_cast<uint8_t*>(node) + 8, head);
+        // at the front of its chain in one step: who reads meanwhile sees the old chain or the new one
+        InterlockedExchangePointer(reinterpret_cast<void* volatile*>(bucket), reinterpret_cast<void*>(node));
+        InterlockedIncrement(reinterpret_cast<volatile LONG*>(g_base + RVA_COUNT));
+        if (g_world.layer(h) != g_block->pre[i])
+            return fail("the game does not find our layers");
+        ++added;
+    }
+    if (added)
+        logf("skin colour: %d layers of ours entered in the game's table (3 for redness, 5 for darker / lighter)", added);
+    return added > 0;
+}
+}  // namespace tone

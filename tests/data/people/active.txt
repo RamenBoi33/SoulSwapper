@@ -1,0 +1,5 @@
+# Who Lucia looks like, whose proportions she has, and her eye colour (none: the person's own)
+look salon
+shape salon
+eyes 525E45
+skin 0 0 0

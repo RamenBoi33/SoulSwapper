@@ -1,0 +1,18 @@
+# Her salon choices, kept by the mod: kind piece:variant. past = what she had before.
+past 02851771
+past 04978c49
+past 11cf6789
+past 30940296
+past 42a9a6b5
+past 6fce18c7
+past a6beb8f3
+past d04280bc
+past dc1fc815
+past de12559e
+past e5b081a3
+past f2dd4d8d
+0 302a68d6:44e21c90
+1 a215192a:44e21c90
+15 a211f099:44e21c90
+16 18c412d7:44e21c90
+18 6f409e6e:44e21c90

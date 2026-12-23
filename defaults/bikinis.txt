@@ -1,0 +1,11 @@
+# The outfits "Show her in a bikini" can put on her: a name, what covers her (suit) and what goes with it (with).
+bikini Striped
+suit 41197e7b:44e21c90
+suit 14f32207:44e21c90
+with 22a15897:44e21c90
+with 17401627:44e21c90
+with 4f4a1246:44e21c90
+with 4a32f6d0:44e21c90
+bikini Nothing
+with 22a15897:44e21c90
+with 7998a2d4:44e21c90
