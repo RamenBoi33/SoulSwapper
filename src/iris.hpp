@@ -146,7 +146,7 @@ bool extendedshops_present()
         return true;
     char text[32] = {};
     const DWORD n = GetEnvironmentVariableA("EXTENDEDSHOPS_API", text, sizeof text);
-    if (n > 0 && n < sizeof text)
+    if ((n > 0 && n < sizeof text) || GetModuleHandleA("ExtendedShops.asi") || GetModuleHandleA("ExtendedShops.dll"))
         seen = true;
     return seen;
 }
@@ -180,7 +180,11 @@ bool find_abi_ok()
 {
     if (sig(RVA_FIND, {0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53, 0x80, 0x3d, 0x45, 0x74}))
         return sig(0x4f66acc, {0x80, 0x3d, 0x45, 0x74, 0x33, 0x04, 0x00});
-    return foreign_find_jump();
+    if (foreign_find_jump())
+        return true;
+    // ExtendedShops hooks this routine itself (and chains after another mod's hook when there is one): the API it
+    // publishes says it is loaded, so calling through RVA_FIND reaches its detour and then the game's own routine.
+    return extendedshops_present();
 }
 bool abi()
 {

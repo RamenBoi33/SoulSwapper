@@ -68,6 +68,26 @@ struct ExtendedShops {
     bool present() const { return api != nullptr; }
     bool owns_styles() const { return api != nullptr; }
     bool in_shop() const { return shop_open; }
+    // A kit ExtendedShops brings as a virtual item (a style or an NPC garment). The game's own outfit-state add can
+    // refuse it while its model is not in the kit store yet: that is temporary, not a piece to leave out for good.
+    bool managed_kit(uint32_t h) const
+    {
+        if (!api)
+            return false;
+        if (api->find_style) {
+            ES_StyleInfo info{};
+            info.size = sizeof info;
+            if (api->find_style(h, &info))
+                return true;
+        }
+        if (api->size >= ES_API_SIZE_1_3 && api->find_garment) {
+            ES_GarmentInfo info{};
+            info.size = sizeof info;
+            if (api->find_garment(h, &info))
+                return true;
+        }
+        return false;
+    }
 };
 inline ExtendedShops g_ext;
 } // namespace compat

@@ -51,7 +51,7 @@ bool ask(uint64_t native)
 
 // ---- Settings and files (plugins\soulswapper)
 // With ExtendedShops present, it owns every style slot and the wardrobe. Soul Swapper still supplies the body, head
-// and skin, but it does not filter, recall or replace style pieces and leaves shop previews to ExtendedShops.
+// and skin (also in the shops' previews), but it does not filter, recall or replace style pieces.
 struct Config {
     bool enabled = true, camera = true;
     rule::Settings rule;
@@ -231,6 +231,7 @@ struct Ped {
     vise::NativeHandle h{};
     int on = -1;    // our outfit on her
     int pend = -1;  // ours, waiting for its files
+    bool pend_check = true;  // the ped's clothes/styles must still be the pending outfit's before it goes on
     double pend_at = 0, seen = 0;
     bool ours = false;    // the last look at her found the donor's body on her
     Item eyes{};          // the eye piece she had on then
@@ -409,6 +410,16 @@ int out_for(Row want)
             lose_donor(h);
             return -1;
         }
+        if (compat::g_ext.managed_kit(h)) {
+            // ExtendedShops' style or NPC garment whose model is not in the kit store yet: leave the game's own look
+            // alone for now (it holds the piece) and try again later, never strip it from the outfit.
+            static double next_tell = 0;
+            if (g_now >= next_tell) {
+                next_tell = g_now + 5;
+                logf("ExtendedShops item %08x is not in the kit store yet - leaving her look as the game has it", h);
+            }
+            return -2;
+        }
         logf("the game refused %08x - left out", h);
         g_refused[h] = g_now;
         bool forgotten = false;
@@ -428,11 +439,22 @@ int out_for(Row want)
     }
     return -1;
 }
+bool body_piece(uint32_t h);  // defined below (also used to compare only the pieces other than body/head/skin)
 bool same_pieces(Row a, Row b)
 {
     const auto less = [](const Item& x, const Item& y) { return x.h == y.h ? x.v < y.v : x.h < y.h; };
     std::sort(a.begin(), a.end(), less), std::sort(b.begin(), b.end(), less);
     return a == b;
+}
+// What a look wears besides the body, head and skin: clothes, hair, make-up and the other style slots.
+Row dressed_parts(const Row& r)
+{
+    Row out;
+    out.reserve(r.size());
+    for (const auto& i : r)
+        if (!body_piece(i.h))
+            out.push_back(i);
+    return out;
 }
 std::string diff(const Row& from, const Row& to)
 {
@@ -545,7 +567,7 @@ void answer_own(HookRegs* r, uintptr_t ped, uint64_t token, const Row& game)
     if (now)
         hand(r, g_outs[id]), p->on = id;
     else
-        p->pend = id, p->pend_at = g_now;
+        p->pend = id, p->pend_at = g_now, p->pend_check = true;
     ++g_own;
     logf("dressed %p: the donor is not in memory and the game's outfit has no whole body - Lucia's own %s: %s", reinterpret_cast<void*>(ped), now ? "at once" : "follows",
          diff(game, want).c_str());
@@ -562,8 +584,6 @@ void answer(HookRegs* r, uintptr_t ped, uint64_t token, bool photo)
     }
     if (!g_cfg.enabled || g_loading || (g_saving && !photo) || !ped_live(ped))
         return;
-    if (compat::g_ext.in_shop() && ped != player_ptr())
-        return; // ExtendedShops owns the shop's preview copies; do not overwrite their requested look
     static Item raw[OUTFIT_MAX];  // (under g_mx)
     uint32_t n = 0;
     if (!read_raw(reinterpret_cast<const uint8_t*>(r->rdx), raw, &n) || !n)
@@ -614,15 +634,18 @@ void answer(HookRegs* r, uintptr_t ped, uint64_t token, bool photo)
              diff(game, want).c_str());
         return;
     }
-    // files still loading: what she has on of ours stays a moment longer, so Lucia's own head never flashes up
+    // files still loading: keep the last outfit only when its clothes and styles are the same (a body-only change),
+    // so a garment she just switched off never flashes back while the new one loads
     if (photo)
         if (const int ready = ready_photo(game, token); ready >= 0)
             p->on = ready;
     const auto was = g_outs.find(p->on);
-    const bool keep = was != g_outs.end() && fits_raw(was->second.look, &token) == 1;
+    bool keep = was != g_outs.end() && fits_raw(was->second.look, &token) == 1;
+    if (keep && !photo)
+        keep = same_pieces(dressed_parts(was->second.want), dressed_parts(want));
     if (keep)
         hand(r, was->second);
-    p->pend = id, p->pend_at = g_now;
+    p->pend = id, p->pend_at = g_now, p->pend_check = !keep;
     ++g_later;
     logf("dressed %p (%s): ours follows when its files are in%s, %u -> %zu pieces: %s", reinterpret_cast<void*>(ped), ped == player_ptr() ? "played" : "copy or companion",
          keep ? " (the last one stays till then)" : "", n, want.size(), diff(game, want).c_str());
@@ -1032,8 +1055,6 @@ bool save_suit(bool black)  // true: what she wears now (or the black one) is in
 // What a Lucia really wears, once a second and after every change: she is put right where the hook could not.
 void look_at(Ped& p, bool played)
 {
-    if (compat::g_ext.in_shop() && !played)
-        return; // the shop's own preview copies belong to ExtendedShops while its menu is open
     const Row row = capture(p.h);
     if (row.empty() || rule::foreign(row)) {
         p.ours = false;
@@ -1054,7 +1075,7 @@ void look_at(Ped& p, bool played)
         const int id = out_for(own);
         if (id < 0 || !same_pieces(g_outs[id].want, own))
             return;
-        ++p.tries, p.pend = id, p.pend_at = g_now;
+        ++p.tries, p.pend = id, p.pend_at = g_now, p.pend_check = true;
         logf("%p: the donor is still not in memory and her body is not whole - Lucia's own goes on", reinterpret_cast<void*>(p.ptr));
         return;
     }
@@ -1108,7 +1129,7 @@ void look_at(Ped& p, bool played)
         g_undies.id = id;
     }
     ++p.tries;
-    p.pend = id, p.pend_at = g_now;
+    p.pend = id, p.pend_at = g_now, p.pend_check = true;
     logf("%p (%s) %s: %s", reinterpret_cast<void*>(p.ptr), played ? "played" : "copy or companion", right ? "gets her skin details" : !dressed ? "changes for the menu" : "is not right", diff(row, want).c_str());
     p.redo = false;
 }
@@ -1266,6 +1287,17 @@ void run()
     static double next_look = 0, next_slow = 0, next_say = 60;
     compat::g_ext.refresh(g_now);
     sync_compat_settings();
+    {
+        static bool told_ext = false, told_shop = false;
+        if (compat::g_ext.owns_styles() != told_ext) {
+            told_ext = compat::g_ext.owns_styles();
+            logf("ExtendedShops API %s", told_ext ? "found: it owns the style slots and wardrobe" : "not found");
+        }
+        if (compat::g_ext.in_shop() != told_shop) {
+            told_shop = compat::g_ext.in_shop();
+            logf("ExtendedShops API: shop menu %s", told_shop ? "open" : "closed");
+        }
+    }
     world_state();
     if (g_now >= next_slow) {
         next_slow = g_now + 1;
@@ -1316,17 +1348,25 @@ void run()
                 look_at(p, p.ptr == me);
     }
     for (auto& p : g_peds) {
-        if (compat::g_ext.in_shop() && p.ptr != me) {
-            p.pend = -1;
-            continue; // leave the shop's preview copies to ExtendedShops while its menu is open
-        }
         if (p.pend >= 0 && p.h.valid() && exists(p.h)) {
             const int f = fits_raw(g_outs[p.pend].look, nullptr);
             if (f == 1 && rule::has(g_outs[p.pend].want, g_donor.head) && !donor_here())
                 continue;  // (lose_donor took it off the list)
             if (f == 1) {
-                put_on(p, p.pend, "its files are in");
-                g_look_now.store(true);
+                // The ped may have changed clothes or styles directly since the pending outfit was made (a shop
+                // preview or purchase does not always come through the dress hook). Never put the old look over it.
+                if (p.pend_check) {
+                    const Row now = capture(p.h);
+                    if (!now.empty() && !same_pieces(dressed_parts(now), dressed_parts(g_outs[p.pend].want))) {
+                        logf("the look on %p changed since it was asked for - the pending outfit is dropped", reinterpret_cast<void*>(p.ptr));
+                        p.pend = -1;
+                        g_look_now.store(true);
+                    }
+                }
+                if (p.pend >= 0) {
+                    put_on(p, p.pend, "its files are in");
+                    g_look_now.store(true);
+                }
             } else if (f != -1 || g_now - p.pend_at > 10) {
                 logf("the outfit for %p did not come in (%d)", reinterpret_cast<void*>(p.ptr), f);
                 const int gone = p.pend;
