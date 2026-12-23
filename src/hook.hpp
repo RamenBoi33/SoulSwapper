@@ -136,8 +136,12 @@ std::string hook_put(Hook*& hook, const Site& site, const char* env, void (*buil
             return "the game routine's jump to this mod is gone";
         return "";
     }
-    if (!site_ok(site))
-        return "the game's routine is changed already (another mod?)";
+    if (!site_ok(site)) {  // this one the mod has to change itself: two mods cannot both
+        char at[16];
+        snprintf(at, sizeof at, "%08x", site.rva);
+        const std::string who = detour_of(target);
+        return "the game's routine at " + std::string(at) + " is changed already, " + (who.empty() ? "by a game update or another mod" : "by another mod (" + who + ")");
+    }
     if (!hook) {
         auto* h = static_cast<Hook*>(VirtualAlloc(nullptr, 0x1000, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
         if (!h)

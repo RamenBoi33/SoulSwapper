@@ -1110,6 +1110,24 @@ bool module_here(const wchar_t* prefix)  // a loaded file whose name begins so
     CloseHandle(s);
     return hit;
 }
+std::string modules_like(const wchar_t* ending)  // the loaded files whose names end so, for the log
+{
+    std::string out;
+    HANDLE s = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, GetCurrentProcessId());
+    if (s == INVALID_HANDLE_VALUE)
+        return out;
+    MODULEENTRY32W m{};
+    m.dwSize = sizeof m;
+    const size_t n = wcslen(ending);
+    for (BOOL ok = Module32FirstW(s, &m); ok; ok = Module32NextW(s, &m))
+        if (const size_t l = wcslen(m.szModule); l >= n && _wcsicmp(m.szModule + l - n, ending) == 0) {
+            out += out.empty() ? "" : ", ";
+            for (const wchar_t* c = m.szModule; *c; ++c)
+                out += *c < 128 ? static_cast<char>(*c) : '?';
+        }
+    CloseHandle(s);
+    return out;
+}
 bool modmee_here()
 {
     char v[8];
@@ -1149,12 +1167,32 @@ void start()
         return stop("Modmee is on as well. Only one of the two can be: run switch.ps1");
     if (module_here(L"modelswap"))  // this mod under its old file name: two of them would both dress her
         return stop("the old modelswap.asi is still in the plugins folder. Delete it: soulswapper.asi replaces it");
+    // The routines this mod calls. One that another mod has put its own jump on still does its work, through that mod:
+    // the game calls it the same way. Anything else there is not this build.
+    std::string hooked;
     for (const Site* s : ALL_SITES)
         if (!site_ok(*s)) {
-            char b[96];
-            snprintf(b, sizeof b, "the game's code at %08x is not 1.0.2.1's (a game update, or another mod)", s->rva);
+            char b[200], hex[3 * 16 + 1] = {};
+            uint8_t found[16] = {};
+            const std::string who = detour_of(g_base + s->rva);
+            if (!who.empty()) {
+                snprintf(b, sizeof b, "%s%08x (%s)", hooked.empty() ? "" : ", ", s->rva, who.c_str());
+                hooked += b;
+                continue;
+            }
+            if (safe_read(g_base + s->rva, found, sizeof found))
+                for (int i = 0; i < 16; ++i)
+                    snprintf(hex + 3 * i, 4, "%02x ", found[i]);
+            logf("plugins loaded: %s", modules_like(L".asi").c_str());
+            snprintf(b, sizeof b, "the game's code at %08x is not 1.0.2.1's: it reads %s(a game update, another Vodka or VISE version, or another mod)", s->rva, hex);
             return stop(b);
         }
+    static std::string told;
+    if (hooked != told) {
+        told = hooked;
+        if (!hooked.empty())
+            logf("note: another mod has its own code on game routines this mod calls: %s. Going on; plugins loaded: %s", hooked.c_str(), modules_like(L".asi").c_str());
+    }
     if (!find_lucia())
         return;  // the model list is not there yet
     if (const std::string why = hook_install(); !why.empty())

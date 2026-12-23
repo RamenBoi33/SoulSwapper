@@ -217,6 +217,9 @@ off.
 | `F5` does nothing | The file is not in `plugins`, VISE is not loaded, or the log says `NOT RUNNING` |
 | `NOT RUNNING: this is not game build 1.0.2.1` | Another game build. The mod does not guess. |
 | `NOT RUNNING: Modmee is on as well` | Move one of the two out of `plugins` |
+| `NOT RUNNING: the game's code at ... is not 1.0.2.1's` | Something changed a game routine the mod uses. Update to 0.8.1 or later: it works beside another mod's hook where it can, and otherwise its log names the mod and lists the loaded plugins. Send those log lines with a report. |
+| `NOT RUNNING: the game's routine at ... is changed already, by another mod (name)` | That mod and Soul Swapper change the same routine. Only one of the two can be on. |
+| `NOT RUNNING: the old modelswap.asi is still in the plugins folder` | Delete `plugins\modelswap.asi` |
 | "Eye colour does not work with this game or renderer version." | The eye colour part checks the renderer as well and stays off when it does not know it |
 | A saved woman says "proportions only" | Her head is not a piece of its own in the game, so only her proportions can come across |
 

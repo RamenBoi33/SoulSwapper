@@ -673,6 +673,17 @@ int main(int c, char** a)
     // the names a key can have in the ini, with Ctrl / Alt / Shift in front
     OK(key_of("f5") == VK_F5 && key_of("Ctrl + Shift+k") == (uint32_t('K') | KEY_CTRL | KEY_SHIFT) && key_of("PageUp") == VK_PRIOR && key_of("num3") == VK_NUMPAD3 && key_of("[") == VK_OEM_4 && !key_of("banana") && !key_of("F25") && !key_of("F5x") && !key_of("none"));
     OK(key_name(key_of("alt+num3")) == "Alt+Num3" && key_name(key_of("ctrl+pagedown")) == "Ctrl+PageDown" && key_name(VK_F5) == "F5" && key_name('K') == "K" && key_name(key_of("shift+insert")) == "Shift+Insert");
+    {  // another mod's jump on a game routine: followed to the file it ends in; other bytes are no jump
+        uint8_t far_jump[16] = {0xFF, 0x25, 0, 0, 0, 0}, near_jump[16] = {0xE9}, plain[16] = {0x41, 0x57, 0x41, 0x56, 0x48, 0x83, 0xec, 0x28}, nowhere[16] = {0x48, 0xB8, 0x10, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xE0};
+        const auto fn = reinterpret_cast<uintptr_t>(&GetTickCount64), second = reinterpret_cast<uintptr_t>(far_jump);
+        memcpy(far_jump + 6, &fn, 8);
+        const int32_t rel = static_cast<int32_t>(second - (reinterpret_cast<uintptr_t>(near_jump) + 5));
+        memcpy(near_jump + 1, &rel, 4);
+        const std::string who = detour_of(reinterpret_cast<uintptr_t>(far_jump));
+        OK(who.size() > 4 && who.find(".dll") != std::string::npos || who.find(".DLL") != std::string::npos);
+        OK(detour_of(reinterpret_cast<uintptr_t>(near_jump)) == who && detour_of(reinterpret_cast<uintptr_t>(plain)).empty() && detour_of(reinterpret_cast<uintptr_t>(nowhere)).empty() && detour_of(0x10).empty());
+        OK(modules_like(L".dll").find("ernel32") != std::string::npos || modules_like(L".DLL").find("ERNEL32") != std::string::npos);
+    }
     OK(key_hit(VK_F5, VK_F5, false, false, false) && key_hit(VK_F5, VK_F5, true, false, false) && !key_hit(VK_F5, VK_F5, false, true, false) && !key_hit(0, 0, false, false, false) &&
        key_hit(VK_F5 | KEY_CTRL, VK_F5, false, true, false) && !key_hit(VK_F5 | KEY_CTRL, VK_F5, false, false, false) && !key_hit(VK_F5 | KEY_SHIFT, VK_F5, false, false, false));
     picture((out / "menu_notice.txt").string().c_str());

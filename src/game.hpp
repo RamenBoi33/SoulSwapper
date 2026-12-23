@@ -1,6 +1,6 @@
 // The game, build 1.0.2.1: memory, natives, outfits, models, body controls. Included inside soulswapper.cpp's namespace.
 // From Modmee 0.41.1 (functions copied as they are where possible); layouts by KLVS and Z-ROX (GPL-3.0).
-#define SOULSWAPPER_VERSION "0.8.0"
+#define SOULSWAPPER_VERSION "0.8.1"
 
 vise::Host g_host(nullptr);
 std::filesystem::path g_dir;
@@ -50,6 +50,43 @@ bool site_at(uintptr_t base, const Site& s)
     return base && s.bytes.size() <= sizeof b && safe_read(base + s.rva, b, s.bytes.size()) && !memcmp(b, s.bytes.data(), s.bytes.size());
 }
 bool site_ok(const Site& s) { return site_at(g_base, s); }
+// A routine whose first bytes are not the build's: is it another mod's jump? Follows the jump (and a few after it) and
+// names whose code it ends in: a file's name, or "memory of another mod". "": no jump into code stands there.
+std::string detour_of(uintptr_t at)
+{
+    int hops = 0;
+    for (; hops < 4; ++hops) {
+        uint8_t b[16] = {};
+        uintptr_t to = 0;
+        int32_t rel = 0;
+        if (!safe_read(at, b, sizeof b))
+            return "";
+        if (b[0] == 0xE9)  // jmp rel32
+            memcpy(&rel, b + 1, 4), to = at + 5 + rel;
+        else if (b[0] == 0xFF && b[1] == 0x25) {  // jmp [rip + rel32]
+            memcpy(&rel, b + 2, 4);
+            if (!rd(at + 6 + rel, to))
+                return "";
+        } else if ((b[0] == 0x48 && b[1] == 0xB8 && b[10] == 0xFF && b[11] == 0xE0) || (b[0] == 0x49 && b[1] == 0xBB && b[10] == 0x41 && b[11] == 0xFF && b[12] == 0xE3))
+            memcpy(&to, b + 2, 8);  // mov rax / r11, address; jmp rax / r11
+        else
+            break;
+        at = to;
+    }
+    MEMORY_BASIC_INFORMATION m{};
+    if (!hops || !VirtualQuery(reinterpret_cast<const void*>(at), &m, sizeof m) || m.State != MEM_COMMIT ||
+        !(m.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)))
+        return "";
+    wchar_t file[MAX_PATH] = {};
+    if (m.Type == MEM_IMAGE && GetModuleFileNameW(static_cast<HMODULE>(m.AllocationBase), file, MAX_PATH)) {
+        const std::wstring name = std::filesystem::path(file).filename().wstring();
+        std::string out;
+        for (const wchar_t c : name)
+            out += c < 128 ? static_cast<char>(c) : '?';
+        return out;
+    }
+    return "memory of another mod";
+}
 bool find_image()
 {
     uintptr_t cur = 0x10000;
