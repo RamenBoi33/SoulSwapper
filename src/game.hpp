@@ -513,6 +513,8 @@ Row coll_items(uint32_t c)
     const bool ok = rd(e + OUTFIT_ITEM_COUNT, n) && rd(e + OUTFIT_ITEMS, p) && n <= OUTFIT_MAX && p > 0x10000 && safe_read(p, out.data(), n * sizeof(Item));
     leave(g_base + RVA_OUTFIT_LOCK);
     out.resize(ok ? n : 0);
+    for (auto& i : out)
+        i.h = compat::g_ext.original(i.h); // ExtendedShops' fitted copy hash -> the game's kit
     return out;
 }
 Row capture(vise::NativeHandle ped)  // what she wears

@@ -82,6 +82,9 @@ struct Donor {
 struct Settings {
     bool tattoos = false;
     std::unordered_set<uint32_t> drop;
+    // ExtendedShops is on and owns every style slot: leave the game's style pieces alone.
+    bool ext_styles = false;
+    std::unordered_set<uint32_t> active_styles;
 };
 struct Memory {
     std::map<int, Item> look;           // salon kind -> her choice
@@ -122,7 +125,7 @@ inline bool natural(uint32_t h) { return has(LUCIA_FACE_HAIR, h); }
 inline bool face_hair(uint32_t h) { return natural(h) || has(FACE_HAIR_PLACES, place_of(h)); }
 inline bool unwanted(uint32_t h, const Donor& d, const Settings& s, const Kinds& k)
 {
-    if (natural(h))
+    if (natural(h) || s.ext_styles || s.active_styles.count(h))
         return false;
     return d.off.count(h) || s.drop.count(h) || (!s.tattoos && tattoo(k.of(h)));
 }
@@ -183,7 +186,7 @@ inline Row compose(const Row& game, bool trusted, const Row& body, const Donor& 
 {
     if (!d.ready() || game.empty() || foreign(game))
         return {};
-    const Row row = trusted ? game : recall(game, d, k, m);
+    const Row row = (trusted || s.ext_styles) ? game : recall(game, d, k, m);
     Row out, clothes;
     std::unordered_set<uint32_t> seen;
     for (const auto& i : row) {
@@ -197,10 +200,13 @@ inline Row compose(const Row& game, bool trusted, const Row& body, const Donor& 
     for (const auto& i : body)
         if (!face_hair(i.h))  // her brows and lashes are the game's: with the natural ones stripped and the donor's left off she had none
             d.under.count(i.h) ? void(out.insert(out.begin(), i)) : out.push_back(i);
-    // a made-up pair stands in for the natural brows and lashes, as the game has it (the pair may come from her memory)
-    const auto made_up = [&](int kind) { return std::any_of(out.begin(), out.end(), [&](const Item& i) { return k.of(i.h) == kind; }); };
-    if (made_up(15) && made_up(16))
-        std::erase_if(out, [](const Item& i) { return natural(i.h); });
+    // a made-up pair stands in for the natural brows and lashes, as the game has it (the pair may come from her memory);
+    // with ExtendedShops on, it owns the style slots and the row is left as the game built it
+    if (!s.ext_styles) {
+        const auto made_up = [&](int kind) { return std::any_of(out.begin(), out.end(), [&](const Item& i) { return k.of(i.h) == kind; }); };
+        if (made_up(15) && made_up(16))
+            std::erase_if(out, [](const Item& i) { return natural(i.h); });
+    }
     out.insert(out.end(), clothes.begin(), clothes.end());
     return out;
 }

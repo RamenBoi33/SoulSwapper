@@ -75,6 +75,18 @@ int main(int c, char** a)
         Settings on = s; on.tattoos = true; OK(has(dress(r, false, d, on, k, m), t));
         Settings dr = s; dr.drop.insert(0x4f4a1246); OK(!has(dress(native, false, d, dr, k, m), 0x4f4a1246)); OK(has(dress(native, false, d, s, k, m), 0x4f4a1246));
     }
+    {   // ExtendedShops owns styles: no tattoo stripping, no recall over the game's row, donor body still goes on
+        Settings ex = s; ex.ext_styles = true;
+        uint32_t t = 0; for (size_t i = 0; i < std::size(tables::LOOK); ++i) if (tattoo(tables::LOOK_KIND[i])) { t = tables::LOOK[i]; break; }
+        Row r = good; r.push_back({t, 0x44e21c90});
+        OK(t && !has(dress(r, false, d, s, k, m), t) && has(dress(r, false, d, ex, k, m), t));
+        Row colour = good; for (auto& i : colour) if (i.h == 0x42a9a6b5) i.h = 0xde12559e;
+        const Row kept = dress(colour, false, d, ex, k, m);
+        OK(has(kept, 0xde12559e) && !has(kept, 0x42a9a6b5) && worn(kept, d, ex, k));
+        const uint32_t off_hair = *d.off.begin();
+        Row with_off = good; with_off.push_back({off_hair, 0x44e21c90});
+        OK(!has(dress(with_off, false, d, s, k, m), off_hair) && has(dress(with_off, false, d, ex, k, m), off_hair));
+    }
     {   // salon: a new hair colour stays, taking makeup off is respected
         Memory mm = m; Learner L; double t = 0;
         OK(!L.observe(good, 1, t, d, k, mm)); OK(L.observe(good, 1, t += 3, d, k, mm) && mm.look.size() == m.look.size() + 1 && mm.look[18].h == 0x6f409e6e);

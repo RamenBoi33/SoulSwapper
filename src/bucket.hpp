@@ -257,7 +257,6 @@ void use_donor(rule::Donor d, uint32_t kit)
                 snprintf(b, sizeof b, "%08x\n", h), f << b;
         });
     g_learner.forget();
-    g_refused.clear();
     for (auto& p : g_peds)
         p.on = p.pend = -1, p.tries = 0, p.ours = false, p.tried.clear();
     ++g_rev;

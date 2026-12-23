@@ -14,6 +14,7 @@
 #include <thread>
 #include <atomic>
 #include "../src/rule.hpp"
+#include "../src/extended_compat.hpp"
 #include "../src/sites.hpp"
 namespace {
 #include "../src/game.hpp"

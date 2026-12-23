@@ -129,15 +129,67 @@ bool sig(uintptr_t off, std::initializer_list<uint8_t> want)
     unsigned char b[32]{};
     return want.size() <= sizeof b && safe_read(IRIS_AT(off), b, want.size()) && !memcmp(b, want.begin(), want.size());
 }
+bool executable_target(uintptr_t a)
+{
+    MEMORY_BASIC_INFORMATION m{};
+    if (!a || !VirtualQuery(reinterpret_cast<const void*>(a), &m, sizeof m) || m.State != MEM_COMMIT || (m.Protect & (PAGE_NOACCESS | PAGE_GUARD)))
+        return false;
+    return (m.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)) != 0;
+}
+// ExtendedShops hooks the inner picture-asset lookup 0x4F66AC0 for its logo tiles. For every other key its detour
+// goes straight on to the game's routine, so the two mods can share the function. Only that known mod's API is
+// accepted here; any other changed routine is still refused.
+bool extendedshops_present()
+{
+    static bool seen = false;
+    if (seen)
+        return true;
+    char text[32] = {};
+    const DWORD n = GetEnvironmentVariableA("EXTENDEDSHOPS_API", text, sizeof text);
+    if (n > 0 && n < sizeof text)
+        seen = true;
+    return seen;
+}
+bool foreign_find_jump()
+{
+    if (!extendedshops_present())
+        return false;
+    uint8_t b[16] = {};
+    if (!safe_read(IRIS_AT(RVA_FIND), b, sizeof b))
+        return false;
+    uintptr_t to = 0;
+    if (b[0] == 0xE9) {
+        int32_t rel = 0;
+        memcpy(&rel, b + 1, 4);
+        to = IRIS_AT(RVA_FIND) + 5 + static_cast<int64_t>(rel);
+    } else if (b[0] == 0xFF && b[1] == 0x25) {
+        int32_t rel = 0;
+        memcpy(&rel, b + 2, 4);
+        uintptr_t slot = IRIS_AT(RVA_FIND) + 6 + static_cast<int64_t>(rel);
+        if (!rd(slot, to))
+            return false;
+    } else if (b[0] == 0x48 && b[1] == 0xB8 && b[10] == 0xFF && b[11] == 0xE0) {
+        memcpy(&to, b + 2, 8);
+    } else if (b[0] == 0x49 && b[1] == 0xBB && b[10] == 0x41 && b[11] == 0xFF && b[12] == 0xE3) {
+        memcpy(&to, b + 2, 8);
+    } else
+        return false;
+    return executable_target(to);
+}
+bool find_abi_ok()
+{
+    if (sig(RVA_FIND, {0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53, 0x80, 0x3d, 0x45, 0x74}))
+        return sig(0x4f66acc, {0x80, 0x3d, 0x45, 0x74, 0x33, 0x04, 0x00});
+    return foreign_find_jump();
+}
 bool abi()
 {
     return sig(RVA_LOAD, {0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53, 0x48, 0x81, 0xec, 0x88}) &&
-           sig(RVA_FIND, {0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53, 0x80, 0x3d, 0x45, 0x74}) &&
+           find_abi_ok() &&
            sig(0x1acd760, {0x56, 0x53, 0x48, 0x83, 0xec, 0x28, 0x48, 0x89, 0xce, 0x48, 0x8d, 0x0d, 0xc8, 0xea, 0xdf, 0x07}) &&
            sig(cat::RVA_LOCK_FN, {0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xec, 0x28, 0x8b, 0x69, 0x1c, 0x48}) &&
            sig(cat::RVA_UNLOCK_FN, {0x48, 0x8b, 0x01, 0xff, 0x49, 0x10, 0x75, 0x2a}) &&
            sig(0x3bdd4a0, {0x48, 0x8b, 0x1d, 0xc1, 0x0b, 0x06, 0x06}) &&
-           sig(0x4f66acc, {0x80, 0x3d, 0x45, 0x74, 0x33, 0x04, 0x00}) &&
            sig(0x3bdd36a, {0x8b, 0x05, 0x90, 0xfb, 0x6b, 0x05});
 }
 uintptr_t seh_find(uint64_t k, bool& fault)

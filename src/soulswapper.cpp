@@ -32,6 +32,7 @@
 #include "sites.hpp"
 #include "skin_tables.hpp"
 #include "face.hpp"
+#include "extended_compat.hpp"
 
 namespace {
 #include "game.hpp"
@@ -49,12 +50,19 @@ bool ask(uint64_t native)
 }
 
 // ---- Settings and files (plugins\soulswapper)
+// With ExtendedShops present, it owns every style slot and the wardrobe. Soul Swapper still supplies the body, head
+// and skin, but it does not filter, recall or replace style pieces and leaves shop previews to ExtendedShops.
 struct Config {
     bool enabled = true, camera = true;
     rule::Settings rule;
     std::map<uint32_t, float> sliders;  // over the salon woman's proportions
 };
 Config g_cfg;
+void sync_compat_settings()
+{
+    g_cfg.rule.ext_styles = compat::g_ext.owns_styles();
+    g_cfg.rule.active_styles = compat::g_ext.active;
+}
 rule::Donor g_donor;
 bool g_plain = false;  // the donor is Lucia herself: always in memory
 rule::Kinds g_kinds;
@@ -140,6 +148,7 @@ void read_ini(bool first)
         }
     }
     g_cfg = c;
+    sync_compat_settings();
     if (!first)
         set_shape();
     ++g_rev;
@@ -177,6 +186,7 @@ bool read_data()
         if (sscanf(l.c_str(), "past %x", &h) == 1)
             g_memory.past.insert(h);
         else if (sscanf(l.c_str(), "%d %x:%x", &kind, &h, &v) == 3 && rule::salon(kind)) {
+            h = compat::g_ext.original(h);
             g_memory.look[kind] = {h, v};
             if (g_kinds.of(h) < 0)
                 g_kinds.live[h] = static_cast<uint8_t>(kind);
@@ -345,15 +355,22 @@ bool donor_here()
         lose_donor(g_donor.core[bad].h);
     return g_have.ready;
 }
+bool refused_now(uint32_t h)
+{
+    const auto r = g_refused.find(h);
+    return r != g_refused.end() && g_now - r->second < 60 && !rule::has(g_donor.core, h);
+}
+Row without_refused(Row want)
+{
+    std::erase_if(want, [](const Item& i) { return refused_now(i.h); });
+    return want;
+}
 // Our outfit of these pieces: its number, or -1. A piece the game refuses is left out, unless it is the donor's.
 int out_for(Row want)
 {
     if (!g_have.ready && rule::has(want, g_donor.head))
         return -1;
-    std::erase_if(want, [](const Item& i) {
-        const auto r = g_refused.find(i.h);
-        return r != g_refused.end() && g_now - r->second < 60 && !rule::has(g_donor.core, i.h);
-    });
+    std::erase_if(want, [](const Item& i) { return refused_now(i.h); });
     for (int tries = 0; tries < 6; ++tries) {
         for (auto& [id, o] : g_outs)
             if (!o.stale && o.want == want) {
@@ -394,6 +411,19 @@ int out_for(Row want)
         }
         logf("the game refused %08x - left out", h);
         g_refused[h] = g_now;
+        bool forgotten = false;
+        for (auto it = g_memory.look.begin(); it != g_memory.look.end();) {
+            if (it->second.h == h) {
+                logf("remembered %08x (kind %d) is refused by the game - forgotten", h, it->first);
+                it = g_memory.look.erase(it);
+                forgotten = true;
+            } else
+                ++it;
+        }
+        if (forgotten) {
+            write_memory();
+            ++g_rev;
+        }
         want.erase(want.begin() + bad);
     }
     return -1;
@@ -416,7 +446,10 @@ std::string diff(const Row& from, const Row& to)
             snprintf(b, sizeof b, "+%08x ", i.h), s += b;
     return s;
 }
-Row wanted(const Row& game) { return rule::dress(game, g_learner.trusted(game, g_epoch, g_donor), g_donor, g_cfg.rule, g_kinds, g_memory); }
+Row wanted(const Row& game)
+{
+    return without_refused(rule::dress(game, g_learner.trusted(game, g_epoch, g_donor), g_donor, g_cfg.rule, g_kinds, g_memory));
+}
 
 void keep_photo(int id)
 {
@@ -455,8 +488,10 @@ void read_photos()
         Row r;
         std::istringstream s(l);
         for (std::string w; s >> w;)
-            if (Item i; sscanf(w.c_str(), "%x:%x", &i.h, &i.v) == 2)
+            if (Item i; sscanf(w.c_str(), "%x:%x", &i.h, &i.v) == 2) {
+                i.h = compat::g_ext.original(i.h);
                 r.push_back(i);
+            }
         if (!r.empty() && r.size() <= OUTFIT_MAX && g_photos.size() < PHOTOS)
             g_photos.push_back(r);
     }
@@ -479,7 +514,7 @@ void prime_photos()
     g_photos_rev = g_rev;
     for (const auto& r : g_photos)
         if (const Row want = wanted(r); !want.empty())
-            if (const int id = out_for(want); id >= 0)
+            if (const int id = out_for(want); id >= 0 && same_pieces(g_outs[id].want, want))
                 keep_photo(id);
 }
 
@@ -498,13 +533,13 @@ void answer_own(HookRegs* r, uintptr_t ped, uint64_t token, const Row& game)
 {
     if (rule::own_whole(game))
         return;
-    const Row want = rule::own(game, g_donor, g_cfg.rule, g_kinds, g_memory);
+    const Row want = without_refused(rule::own(game, g_donor, g_cfg.rule, g_kinds, g_memory));
     Ped* p = ped_of(ped, true);
     if (want.empty() || !p)
         return;
     p->seen = g_now, p->tries = 0, p->ours = false;
     const int id = out_for(want);
-    if (id < 0)
+    if (id < 0 || !same_pieces(g_outs[id].want, want))
         return;
     const bool now = fits_raw(g_outs[id].look, &token) == 1;
     if (now)
@@ -527,10 +562,14 @@ void answer(HookRegs* r, uintptr_t ped, uint64_t token, bool photo)
     }
     if (!g_cfg.enabled || g_loading || (g_saving && !photo) || !ped_live(ped))
         return;
+    if (compat::g_ext.in_shop() && ped != player_ptr())
+        return; // ExtendedShops owns the shop's preview copies; do not overwrite their requested look
     static Item raw[OUTFIT_MAX];  // (under g_mx)
     uint32_t n = 0;
     if (!read_raw(reinterpret_cast<const uint8_t*>(r->rdx), raw, &n) || !n)
         return;
+    for (uint32_t i = 0; i < n; ++i)
+        raw[i].h = compat::g_ext.original(raw[i].h);
     const Row game(raw, raw + n);
     if (!donor_here()) {
         if (!g_saving && !rule::foreign(game))
@@ -563,8 +602,8 @@ void answer(HookRegs* r, uintptr_t ped, uint64_t token, bool photo)
         return;
     }
     const int id = out_for(want);
-    if (id < 0)
-        return;
+    if (id < 0 || !same_pieces(g_outs[id].want, want))
+        return; // leave the game's requested look rather than hand a stripped one
     if (photo)
         keep_photo(id);
     if (fits_raw(g_outs[id].look, &token) == 1) {
@@ -993,6 +1032,8 @@ bool save_suit(bool black)  // true: what she wears now (or the black one) is in
 // What a Lucia really wears, once a second and after every change: she is put right where the hook could not.
 void look_at(Ped& p, bool played)
 {
+    if (compat::g_ext.in_shop() && !played)
+        return; // the shop's own preview copies belong to ExtendedShops while its menu is open
     const Row row = capture(p.h);
     if (row.empty() || rule::foreign(row)) {
         p.ours = false;
@@ -1009,8 +1050,9 @@ void look_at(Ped& p, bool played)
     if (!g_have.ready) {  // she is usually back within a second or two: only a longer gap gets Lucia's own body
         if (p.pend >= 0 || g_now - g_have.since < 6 || rule::own_whole(row) || p.tries >= 3)
             return;
-        const int id = out_for(rule::own(row, g_donor, g_cfg.rule, g_kinds, g_memory));
-        if (id < 0)
+        const Row own = without_refused(rule::own(row, g_donor, g_cfg.rule, g_kinds, g_memory));
+        const int id = out_for(own);
+        if (id < 0 || !same_pieces(g_outs[id].want, own))
             return;
         ++p.tries, p.pend = id, p.pend_at = g_now;
         logf("%p: the donor is still not in memory and her body is not whole - Lucia's own goes on", reinterpret_cast<void*>(p.ptr));
@@ -1018,7 +1060,7 @@ void look_at(Ped& p, bool played)
     }
     const Row base = for_menu(p, played, row);
     const bool dressed = same_pieces(garments(base), garments(row));
-    if (played && dressed && !g_undies.on && !ask(nat::IS_CUTSCENE_PLAYING)) {
+    if (played && dressed && !g_cfg.rule.ext_styles && !g_undies.on && !ask(nat::IS_CUTSCENE_PLAYING)) {
         std::string said;
         if (g_learner.observe(row, g_epoch, g_now, g_donor, g_kinds, g_memory, &said)) {
             logf("salon: %s", said.c_str());
@@ -1031,9 +1073,10 @@ void look_at(Ped& p, bool played)
     const Row want = wanted(base);
     if (want.empty())
         return;
-    const bool right = dressed && rule::worn(row, g_donor, g_cfg.rule, g_kinds) && std::all_of(g_memory.look.begin(), g_memory.look.end(), [&](const auto& m) {
-                           return rule::has(row, m.second.h) || !rule::has(want, m.second.h);
-                       });
+    const bool remember_ok = g_cfg.rule.ext_styles || std::all_of(g_memory.look.begin(), g_memory.look.end(), [&](const auto& m) {
+                                return rule::has(row, m.second.h) || !rule::has(want, m.second.h);
+                            });
+    const bool right = dressed && rule::worn(row, g_donor, g_cfg.rule, g_kinds) && remember_ok;
     if (right && !p.redo) {
         p.tries = 0;
         return;
@@ -1054,7 +1097,7 @@ void look_at(Ped& p, bool played)
     if (const auto on = g_outs.find(p.on); on != g_outs.end() && same_pieces(on->second.want, want))
         out_stale(p.on);  // it went on and pieces are missing all the same: made anew, not put on again
     const int id = out_for(want);
-    if (id < 0)
+    if (id < 0 || !same_pieces(g_outs[id].want, want))
         return;
     if (has_bikini(base) && !dressed) {
         if (!has_bikini(g_outs[id].want)) {
@@ -1221,6 +1264,8 @@ void donor_lost_long()
 void run()
 {
     static double next_look = 0, next_slow = 0, next_say = 60;
+    compat::g_ext.refresh(g_now);
+    sync_compat_settings();
     world_state();
     if (g_now >= next_slow) {
         next_slow = g_now + 1;
@@ -1271,6 +1316,10 @@ void run()
                 look_at(p, p.ptr == me);
     }
     for (auto& p : g_peds) {
+        if (compat::g_ext.in_shop() && p.ptr != me) {
+            p.pend = -1;
+            continue; // leave the shop's preview copies to ExtendedShops while its menu is open
+        }
         if (p.pend >= 0 && p.h.valid() && exists(p.h)) {
             const int f = fits_raw(g_outs[p.pend].look, nullptr);
             if (f == 1 && rule::has(g_outs[p.pend].want, g_donor.head) && !donor_here())
@@ -1368,6 +1417,8 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
         logf("NOT STARTED: this VISE has no game natives or no tick");
         return VISE_ERR_NOT_SUPPORTED;
     }
+    compat::g_ext.refresh(0);
+    sync_compat_settings();
     if (!read_data())
         return VISE_ERR_NOT_SUPPORTED;
     read_ini(true);
