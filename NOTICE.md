@@ -1,4 +1,4 @@
-# Soul Swapper (Lucia Model Swap)
+# Soul Swapper
 
 A small mod for GTA VI 1.0.2.1 under Vodka/VISE. Licence: GPL-3.0-or-later (LICENSE). If you share it, share this source too.
 

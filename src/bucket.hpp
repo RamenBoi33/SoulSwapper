@@ -1,4 +1,4 @@
-// The bucket: people saved from the game, and the one Lucia looks like now. Included inside modelswap.cpp's namespace, on the
+// The bucket: people saved from the game, and the one Lucia looks like now. Included inside soulswapper.cpp's namespace, on the
 // tick only. Files: people\*.txt (one each), people\active.txt (who is on), people\worn.txt (every piece that ever was).
 // None of it is in the game's saves, so every save shares it.
 // SPDX-License-Identifier: GPL-3.0-or-later

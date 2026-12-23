@@ -81,12 +81,12 @@ int main(int c, char** a)
         auto f6 = reinterpret_cast<uint64_t (*)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t)>(code + 0x800);
         OK(f6(1, 2, 3, 4, 5, 6) == 0x1748 + 9);
         Hook* h = nullptr;
-        OK(hook_put(h, tex, "LUCIA_MODELSWAP_TEST").empty() && f6(1, 2, 3, 4, 5, 6) == 0x1748 + 9);
+        OK(hook_put(h, tex, "SOULSWAPPER_TEST").empty() && f6(1, 2, 3, 4, 5, 6) == 0x1748 + 9);
         InterlockedExchangePointer(&h->cb, reinterpret_cast<void*>(+[](HookRegs* r) { uint64_t six = 0; rd(reinterpret_cast<uintptr_t>(r) + sizeof(HookRegs) + 0x30, six); r->r8 = six * 100; }));
         OK(f6(1, 2, 3, 4, 5, 6) == 0x1748 + 606);
         hook_let_go(h);
         Hook* again = nullptr;
-        OK(f6(1, 2, 3, 4, 5, 6) == 0x1748 + 9 && hook_put(again, tex, "LUCIA_MODELSWAP_TEST").empty() && again == h);
+        OK(f6(1, 2, 3, 4, 5, 6) == 0x1748 + 9 && hook_put(again, tex, "SOULSWAPPER_TEST").empty() && again == h);
         // the load routine's start: just the fourteen bytes the jump needs, the last three of them mov rdi,rcx; then rax = rdi + rdx
         const Site load{0x200, {0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x83, 0xec, 0x20, 0x48, 0x89, 0xcf}};
         uint8_t* z = code + 0x900;
@@ -95,7 +95,7 @@ int main(int c, char** a)
         auto f2 = reinterpret_cast<uint64_t (*)(uint64_t, uint64_t)>(code + 0x900);
         Hook* l = nullptr;
         static int calls = 0;
-        OK(f2(40, 8) == 48 && hook_put(l, load, "LUCIA_MODELSWAP_TEST2").empty() && f2(40, 8) == 48);
+        OK(f2(40, 8) == 48 && hook_put(l, load, "SOULSWAPPER_TEST2").empty() && f2(40, 8) == 48);
         InterlockedExchangePointer(&l->cb, reinterpret_cast<void*>(+[](HookRegs* r) { calls += r->rcx == 40 && r->rdx == 8; }));
         OK(f2(40, 8) == 48 && calls == 1);
         hook_let_go(l);
@@ -108,10 +108,12 @@ int main(int c, char** a)
     const fs::path dir = fs::path(a[1]).parent_path() / "plugins";
     std::error_code ec;
     fs::remove_all(dir, ec);
+    // The data is laid out as up to 0.7.16 (a folder and a settings file named modelswap): the mod has to take it over.
     fs::create_directories(dir / "modelswap");
     fs::copy(a[2], dir / "modelswap", fs::copy_options::recursive);
-    fs::copy_file(a[1], dir / "modelswap.asi");
-    HMODULE m = LoadLibraryW((dir / "modelswap.asi").c_str());
+    fs::rename(dir / "modelswap" / "soulswapper.ini", dir / "modelswap" / "modelswap.ini", ec);
+    fs::copy_file(a[1], dir / "soulswapper.asi");
+    HMODULE m = LoadLibraryW((dir / "soulswapper.asi").c_str());
     OK(m != nullptr);
     if (!m) return 1;
     vise_host_api_v1 host{};
@@ -142,7 +144,8 @@ int main(int c, char** a)
     done(&host);
     OK(!g_fn && !hud && !key);
     FreeLibrary(m);
-    std::ifstream log(dir / "modelswap" / "modelswap.log");
+    OK(!fs::exists(dir / "modelswap") && fs::exists(dir / "soulswapper" / "donor.txt") && fs::exists(dir / "soulswapper" / "soulswapper.ini") && !fs::exists(dir / "soulswapper" / "modelswap.ini"));
+    std::ifstream log(dir / "soulswapper" / "soulswapper.log");
     for (std::string l; std::getline(log, l);) printf("  log| %s\n", l.c_str());
     printf("%d hook and load checks, %d failed\n", g_n, g_bad);
     return g_bad ? 1 : 0;

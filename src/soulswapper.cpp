@@ -1,4 +1,4 @@
-// Soul Swapper (Lucia model swap): the head, skin and body of one adult NPC on Lucia. Everything else of hers is the game's.
+// Soul Swapper: the head, skin and body of one adult NPC on Lucia. Everything else of hers is the game's.
 // Copyright (c) 2026. SPDX-License-Identifier: GPL-3.0-or-later (see LICENSE, NOTICE.md)
 // The game layouts, call sequences and the dress hook come from Modmee 0.41.1, built on research by KLVS and Z-ROX.
 //
@@ -48,7 +48,7 @@ bool ask(uint64_t native)
     return call(native, nc) && nc.return_bool();
 }
 
-// ---- Settings and files (plugins\modelswap)
+// ---- Settings and files (plugins\soulswapper)
 struct Config {
     bool enabled = true, camera = true;
     rule::Settings rule;
@@ -74,7 +74,7 @@ std::string trim(std::string s)
     return a == std::string::npos ? "" : s.substr(a, s.find_last_not_of(" \t\r\n") - a + 1);
 }
 void set_shape();
-// The two keys of the mod, set in modelswap.ini: a key code in the low 16 bits, Shift / Ctrl / Alt above it. 0: no key.
+// The two keys of the mod, set in soulswapper.ini: a key code in the low 16 bits, Shift / Ctrl / Alt above it. 0: no key.
 constexpr uint32_t KEY_SHIFT = 1u << 16, KEY_CTRL = 1u << 17, KEY_ALT = 1u << 18;
 uint32_t key_of(std::string s);
 std::atomic<uint32_t> g_menu_key{VK_F5}, g_add_key{VK_F3};
@@ -86,10 +86,10 @@ bool key_hit(uint32_t bind, uint32_t vk, bool shift, bool ctrl, bool alt)
 void read_ini(bool first)
 {
     std::error_code ec;
-    const auto when = fs::last_write_time(g_dir / L"modelswap.ini", ec);
+    const auto when = fs::last_write_time(g_dir / L"soulswapper.ini", ec);
     if (ec || (!first && when == g_ini_time))
         return;
-    std::ifstream f(g_dir / L"modelswap.ini");
+    std::ifstream f(g_dir / L"soulswapper.ini");
     if (!f)
         return;  // an editor is writing it: next second
     g_ini_time = when;
@@ -1097,6 +1097,19 @@ void find_peds()
             }
         }
 }
+bool module_here(const wchar_t* prefix)  // a loaded file whose name begins so
+{
+    HANDLE s = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, GetCurrentProcessId());
+    if (s == INVALID_HANDLE_VALUE)
+        return false;
+    bool hit = false;
+    MODULEENTRY32W m{};
+    m.dwSize = sizeof m;
+    for (BOOL ok = Module32FirstW(s, &m); ok && !hit; ok = Module32NextW(s, &m))
+        hit = _wcsnicmp(m.szModule, prefix, wcslen(prefix)) == 0;
+    CloseHandle(s);
+    return hit;
+}
 bool modmee_here()
 {
     char v[8];
@@ -1118,7 +1131,7 @@ void stop(const std::string& why)
 {
     g_state = State::Off;
     logf("NOT RUNNING: %s", why.c_str());
-    g_host.log(VISE_LOG_WARN, "[modelswap] not running: " + why);
+    g_host.log(VISE_LOG_WARN, "[soulswapper] not running: " + why);
 }
 void start()
 {
@@ -1134,6 +1147,8 @@ void start()
     }
     if (modmee_here())
         return stop("Modmee is on as well. Only one of the two can be: run switch.ps1");
+    if (module_here(L"modelswap"))  // this mod under its old file name: two of them would both dress her
+        return stop("the old modelswap.asi is still in the plugins folder. Delete it: soulswapper.asi replaces it");
     for (const Site* s : ALL_SITES)
         if (!site_ok(*s)) {
             char b[96];
@@ -1145,7 +1160,7 @@ void start()
     if (const std::string why = hook_install(); !why.empty())
         return stop(why);
     hook_attach(&hook_cb);
-    if (const std::string why = hook_put(g_session, S_SESSION, "LUCIA_MODELSWAP_SESSION"); why.empty())
+    if (const std::string why = hook_put(g_session, S_SESSION, "SOULSWAPPER_SESSION"); why.empty())
         InterlockedExchangePointer(&g_session->cb, reinterpret_cast<void*>(&session_cb)), iris::load_seen = true;
     else
         logf("eyes: off, a load cannot be noticed in time: %s", why.c_str());
@@ -1290,14 +1305,20 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
     wchar_t path[MAX_PATH] = {};
     GetModuleFileNameW(self, path, MAX_PATH);
     std::error_code ec;
-    for (auto d = fs::path(path).parent_path(); g_dir.empty() && d.has_relative_path(); d = d.parent_path())  // (VISE may run a copy from plugins\.vise-hot)
-        if (fs::exists(d / L"modelswap" / L"donor.txt", ec))
-            g_dir = d / L"modelswap";
+    for (auto d = fs::path(path).parent_path(); g_dir.empty() && d.has_relative_path(); d = d.parent_path()) {  // (VISE may run a copy from plugins\.vise-hot)
+        // Up to 0.7.16 the mod's files were named modelswap: a data folder of that name is taken over once, as it is.
+        if (!fs::exists(d / L"soulswapper", ec) && fs::exists(d / L"modelswap" / L"donor.txt", ec))
+            fs::rename(d / L"modelswap", d / L"soulswapper", ec);  // (fails while the old modelswap.asi is loaded too: start() says so)
+        if (fs::exists(d / L"soulswapper" / L"donor.txt", ec))
+            g_dir = d / L"soulswapper";
+    }
     if (g_dir.empty())
         return VISE_ERR_NOT_SUPPORTED;
-    fs::rename(g_dir / L"modelswap.log", g_dir / L"modelswap.last.log", ec);
-    g_log = _wfsopen((g_dir / L"modelswap.log").c_str(), L"w", _SH_DENYWR);
-    logf("Soul Swapper " MODELSWAP_VERSION);
+    if (!fs::exists(g_dir / L"soulswapper.ini", ec) && fs::exists(g_dir / L"modelswap.ini", ec))
+        fs::rename(g_dir / L"modelswap.ini", g_dir / L"soulswapper.ini", ec);
+    fs::rename(g_dir / L"soulswapper.log", g_dir / L"soulswapper.last.log", ec);
+    g_log = _wfsopen((g_dir / L"soulswapper.log").c_str(), L"w", _SH_DENYWR);
+    logf("Soul Swapper " SOULSWAPPER_VERSION);
     g_host = vise::Host(host);
     // the first 88 bytes of the host's table are all this needs (ABI 1.1)
     constexpr unsigned need = offsetof(vise_host_api_v1, resolve_native_name) + sizeof(vise_host_api_v1::resolve_native_name);
@@ -1316,7 +1337,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
     set_shape();
     read_photos();
     iris::tidy_cache();
-    if (const auto st = vise::fill_info(info, "Soul Swapper", MODELSWAP_VERSION, "built on Modmee (KLVS and Z-ROX research)"); st != VISE_OK)
+    if (const auto st = vise::fill_info(info, "Soul Swapper", SOULSWAPPER_VERSION, "built on Modmee (KLVS and Z-ROX research)"); st != VISE_OK)
         return st;
     info->abi_minor = 1;  // the menu's callbacks are ABI 1.4: used when the host has them, not required
     if (const auto st = g_host.register_tick(on_tick, nullptr, &g_tick); st != VISE_OK) {

@@ -1,6 +1,6 @@
 // While the menu is open: the game does not hear the keys, the mouse and the pad, and a camera of its own shows her beside the
 // menu. Both are the game's own means and end by themselves: a control is switched off for one frame at a time, the camera
-// belongs to the running script. Tick only. Included inside modelswap.cpp's namespace.
+// belongs to the running script. Tick only. Included inside soulswapper.cpp's namespace.
 // The list of menu controls is Modmee's (KLVS, Z-ROX). SPDX-License-Identifier: GPL-3.0-or-later
 namespace view {
 constexpr uint32_t joaat(const char* s)

@@ -1,7 +1,7 @@
 // The real menu and bucket code, outside the game: driven with keys, its pictures written down for a look (menu_*.txt).
 // There is no game here, so nothing can be loaded or saved from the world: that must be said, and nothing may break.
 #include <set>
-#include "../src/modelswap.cpp"
+#include "../src/soulswapper.cpp"
 namespace {
 int g_bad = 0, g_n = 0;
 #define OK(c) do { ++g_n; if (!(c)) { ++g_bad; printf("FAILED line %d: %s\n", __LINE__, #c); } } while (0)

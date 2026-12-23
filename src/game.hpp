@@ -1,6 +1,6 @@
-// The game, build 1.0.2.1: memory, natives, outfits, models, body controls. Included inside modelswap.cpp's namespace.
+// The game, build 1.0.2.1: memory, natives, outfits, models, body controls. Included inside soulswapper.cpp's namespace.
 // From Modmee 0.41.1 (functions copied as they are where possible); layouts by KLVS and Z-ROX (GPL-3.0).
-#define MODELSWAP_VERSION "0.7.16"
+#define SOULSWAPPER_VERSION "0.8.0"
 
 vise::Host g_host(nullptr);
 std::filesystem::path g_dir;

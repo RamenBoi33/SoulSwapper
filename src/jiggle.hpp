@@ -3,7 +3,7 @@
 // on top of the game's own value, so animations and body sliders keep working. 0: the game's own motion, and then nothing
 // of this touches the game at all (the jump at the pose routine goes in only when a bounce is first turned on).
 // Only the played character is touched, and only when that is Lucia. From Modmee 0.41.1's jiggle.inc and posehook.inc
-// (the spring, the stub after the pose routine, the skeleton's layout: KLVS and Z-ROX). Included inside modelswap.cpp.
+// (the spring, the stub after the pose routine, the skeleton's layout: KLVS and Z-ROX). Included inside soulswapper.cpp.
 // SPDX-License-Identifier: GPL-3.0-or-later
 namespace jiggle {
 inline const Site S_SKEL_UPDATE{0x04DA4DB0, {0x56, 0x57, 0x48, 0x83, 0xec, 0x28, 0x8b, 0x81, 0xd4, 0x01, 0x00, 0x00, 0x85, 0xc0, 0x7e, 0x4a}};
@@ -317,7 +317,7 @@ void bind(const Skel& s, bool say)
             g_note = "Bounce: this game build's routines are not the ones known.";
             return off("the skeleton routines are not what this build expects");
         }
-        if (const std::string why = hook_put(g_pose, S_SKEL_POSE, "LUCIA_MODELSWAP_POSE", &build_after); !why.empty()) {
+        if (const std::string why = hook_put(g_pose, S_SKEL_POSE, "SOULSWAPPER_POSE", &build_after); !why.empty()) {
             g_note = "Bounce cannot go on: " + why + ".";
             logf("bounce: cannot be applied - %s", why.c_str());
             return off(nullptr);

@@ -8,7 +8,7 @@
 // first served, three for skin colour. A person's own colours can fill those: then their weakest flush gives way, never their
 // tan, and if there is none ours stays out and the menu says so.
 //
-// The layers' numbers: fxceless/VICBBE and Modmee. Included inside modelswap.cpp's namespace.
+// The layers' numbers: fxceless/VICBBE and Modmee. Included inside soulswapper.cpp's namespace.
 // SPDX-License-Identifier: GPL-3.0-or-later
 namespace skin {
 enum What { STRETCH, CELLULITE, TAN, TONE, WARM, FLUSH, SPOTS, COLD, HUE, COUNT };  // TONE, WARM and HUE: -100..100, darker and redder above 0. COLD: the whole-zone tint's other number. HUE: the pigment's second number
@@ -646,9 +646,9 @@ void start()
     }
     if (!g_shelf)  // never given back: a game thread may still read it after this DLL is gone
         g_shelf = static_cast<Shelf*>(VirtualAlloc(nullptr, sizeof(Shelf), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
-    std::string why = g_shelf ? hook_put(g_textures, S_TEXTURES, "LUCIA_MODELSWAP_SKIN_TEXTURES") : "no memory";
+    std::string why = g_shelf ? hook_put(g_textures, S_TEXTURES, "SOULSWAPPER_SKIN_TEXTURES") : "no memory";
     if (why.empty())
-        why = hook_put(g_sort, S_SORT, "LUCIA_MODELSWAP_SKIN_SORT");
+        why = hook_put(g_sort, S_SORT, "SOULSWAPPER_SKIN_SORT");
     if (!why.empty()) {
         g_state = State::Failed, g_failed = "Not possible: " + why;
         logf("skin: %s", why.c_str());

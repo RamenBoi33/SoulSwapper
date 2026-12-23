@@ -175,7 +175,7 @@ bool keep()
     if (!g_block) {  // one of an earlier run of this DLL
         char v[32] = {};
         uint64_t magic = 0;
-        if (GetEnvironmentVariableA("LUCIA_MODELSWAP_TONE", v, sizeof v))
+        if (GetEnvironmentVariableA("SOULSWAPPER_TONE", v, sizeof v))
             if (const auto a = static_cast<uintptr_t>(_strtoui64(v, nullptr, 16)); a >= 0x10000 && rd(a, magic) && magic == MAGIC)
                 g_block = reinterpret_cast<Block*>(a);
     }
@@ -195,7 +195,7 @@ bool keep()
         g_block = b;
         char v[32];
         snprintf(v, sizeof v, "%llx", static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(b)));
-        SetEnvironmentVariableA("LUCIA_MODELSWAP_TONE", v);
+        SetEnvironmentVariableA("SOULSWAPPER_TONE", v);
     }
     int added = 0;
     for (int i = 0; i < ALL; ++i) {

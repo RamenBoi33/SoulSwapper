@@ -37,16 +37,16 @@ if that is not 1.0.2.1's. Expect rough edges.
 Download `SoulSwapper-<version>.zip` from the **Releases** page of this repository. It holds:
 
 ```
-modelswap.asi        the mod
-modelswap\           starter data: settings, four saved women, bikini outfits
+soulswapper.asi        the mod
+soulswapper\           starter data: settings, four saved women, bikini outfits
 README.md, LICENSE, NOTICE*.md
 ```
 
 **First install**
 
 1. Close the game.
-2. Copy `modelswap.asi` **and** the `modelswap` folder into the `plugins` folder of your Vodka install, so you have
-   `plugins\modelswap.asi` and `plugins\modelswap\modelswap.ini`.
+2. Copy `soulswapper.asi` **and** the `soulswapper` folder into the `plugins` folder of your Vodka install, so you have
+   `plugins\soulswapper.asi` and `plugins\soulswapper\soulswapper.ini`.
 3. [Free the keys](#free-the-keys): Vodka's performance overlay must not be on `F5` or `F3`.
 4. Start the game and press `F5`.
 
@@ -60,7 +60,7 @@ If you would rather keep Vodka's key, change Soul Swapper's instead.
 
 ### Change the keys
 
-Both keys are set in `plugins\modelswap\modelswap.ini`, a text file you can edit with Notepad. Nothing has to be done
+Both keys are set in `plugins\soulswapper\soulswapper.ini`, a text file you can edit with Notepad. Nothing has to be done
 in the game or in the mod's menu, and a change made while the game runs is picked up within a second.
 
 ```ini
@@ -81,16 +81,26 @@ A key the file cannot read is left as it was, and the log names it.
 
 **Updating**
 
-Close the game and replace `plugins\modelswap.asi` only. Leave your `plugins\modelswap` folder alone: it holds your
+Close the game and replace `plugins\soulswapper.asi` only. Leave your `plugins\soulswapper` folder alone: it holds your
 saved women, characters, bikini outfits, eye colours and settings, and copying the starter folder over it would
 replace your settings with the starter ones.
 
+**Updating from 0.7.15 or 0.7.16**
+
+Up to 0.7.16 the mod's files were named `modelswap`. From 0.8.0 they are named `soulswapper`:
+
+1. Close the game.
+2. **Delete `plugins\modelswap.asi`** and copy `soulswapper.asi` into `plugins`. With both files there, the new one
+   stays off and says so in its log.
+3. Do **not** copy the starter `soulswapper` folder. On its first start the mod renames your `plugins\modelswap` folder
+   to `plugins\soulswapper` and `modelswap.ini` to `soulswapper.ini`, with everything you saved in it.
+
 **Removing**
 
-Close the game and delete `plugins\modelswap.asi`. Lucia is the game's own again. Delete `plugins\modelswap` as well if
+Close the game and delete `plugins\soulswapper.asi`. Lucia is the game's own again. Delete `plugins\soulswapper` as well if
 you do not want to keep what you saved.
 
-To switch it off without removing it, set `enabled = 0` in `plugins\modelswap\modelswap.ini`. That can be done while
+To switch it off without removing it, set `enabled = 0` in `plugins\soulswapper\soulswapper.ini`. That can be done while
 the game runs; Lucia is the game's own from her next change of clothes.
 
 ### With Modmee installed
@@ -100,7 +110,7 @@ example in `plugins\.disabled`. From a copy of this source placed beside the `pl
 for you:
 
 ```
-powershell -ExecutionPolicy Bypass -File switch.ps1 modelswap
+powershell -ExecutionPolicy Bypass -File switch.ps1 soulswapper
 powershell -ExecutionPolicy Bypass -File switch.ps1 modmee
 powershell -ExecutionPolicy Bypass -File switch.ps1 status
 ```
@@ -198,7 +208,7 @@ What you give up: Soul Swapper has no character creator, no outfit or tattoo edi
 
 ## If something is wrong
 
-The mod writes what it does to `plugins\modelswap\modelswap.log`. A line starting with `NOT RUNNING:` says why it is
+The mod writes what it does to `plugins\soulswapper\soulswapper.log`. A line starting with `NOT RUNNING:` says why it is
 off.
 
 | What you see | Likely reason |
@@ -210,16 +220,16 @@ off.
 | "Eye colour does not work with this game or renderer version." | The eye colour part checks the renderer as well and stays off when it does not know it |
 | A saved woman says "proportions only" | Her head is not a piece of its own in the game, so only her proportions can come across |
 
-Eye colours are made on your computer from the game's own eye texture and kept in `plugins\modelswap\eyes`. That
+Eye colours are made on your computer from the game's own eye texture and kept in `plugins\soulswapper\eyes`. That
 folder can be deleted while the game is closed; it is filled again as needed.
 
 ## Build from source
 
 Visual Studio 2022 (toolset 14.44) with its CMake.
 
-- `build-install.bat` builds, runs the three test programs and installs `modelswap.asi` into `..\plugins`
-  (set `MODELSWAP_PLUGINS` for another folder). The game must be closed. On a first install it copies `defaults\` to
-  `plugins\modelswap\`; data that is already there is never overwritten.
+- `build-install.bat` builds, runs the three test programs and installs `soulswapper.asi` into `..\plugins`
+  (set `SOULSWAPPER_PLUGINS` for another folder). The game must be closed. On a first install it copies `defaults\` to
+  `plugins\soulswapper\`; data that is already there is never overwritten.
 - `sh build.sh` builds and tests only.
 - `python tools\make_release.py` makes `release\SoulSwapper-<version>.zip` from the built file, `defaults\` and the
   notices.

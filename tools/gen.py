@@ -75,8 +75,8 @@ for l in rows:
         k=kind.get(int(h,16),-1)
         if 0<=k<=19 and k not in(7,9) and int(h,16) not in STOCK|donor and [h,'44e21c90']!=mem.get(k): past.add(h)
 print('salon memory from',worn[:12],mem,'past',past)
-with open(out+'/data/modelswap.ini','w',newline='\n') as f:
-    f.write('''; Lucia model swap - every setting there is. You can edit this while the game runs (read again within a second).
+with open(out+'/data/soulswapper.ini','w',newline='\n') as f:
+    f.write('''; Soul Swapper - every setting there is. You can edit this while the game runs (read again within a second).
 ; 1 = on, 0 = off (the game's own Lucia from her next change of clothes)
 enabled = 1
 ; 0 = tattoos never show on Lucia, 1 = the game's tattoos show

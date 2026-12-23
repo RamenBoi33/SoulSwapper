@@ -1,8 +1,8 @@
 // The jump at the start of the game's one dress routine (0x2778520: rcx the ped, rdx the outfit it asks for). A small
-// stub calls us first; we may give it another outfit. From Modmee's dressgate.inc. Included inside modelswap.cpp.
+// stub calls us first; we may give it another outfit. From Modmee's dressgate.inc. Included inside soulswapper.cpp.
 constexpr size_t PATCH_LEN = 19, PATCH_MAX = 24;  // 8 pushes + sub rsp,108h: whole instructions, nothing position-dependent
 constexpr uint64_t HOOK_MAGIC = 0x314B4F4F48534D4CULL;  // "LMSHOOK1"
-constexpr const char* HOOK_ENV = "LUCIA_MODELSWAP_HOOK";
+constexpr const char* HOOK_ENV = "SOULSWAPPER_HOOK";
 // (skin.hpp puts the same jump at two more routines: a Hook, its site, and the name it is found by after a reload)
 
 struct HookRegs {

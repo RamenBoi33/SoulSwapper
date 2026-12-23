@@ -1,20 +1,20 @@
 # Makes release/SoulSwapper-<version>.zip: the built mod, the starter data and the notices. Nothing else goes in.
-#   python tools/make_release.py [path to modelswap.asi]     (default: release/<version>/modelswap.asi)
+#   python tools/make_release.py [path to soulswapper.asi]     (default: release/<version>/soulswapper.asi)
 # SPDX-License-Identifier: GPL-3.0-or-later
 import os, re, sys, zipfile
 
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-version = re.search(r'MODELSWAP_VERSION "([^"]+)"', open(os.path.join(root, "src", "game.hpp"), encoding="utf-8").read()).group(1)
-asi = sys.argv[1] if len(sys.argv) > 1 else os.path.join(root, "release", version, "modelswap.asi")
+version = re.search(r'SOULSWAPPER_VERSION "([^"]+)"', open(os.path.join(root, "src", "game.hpp"), encoding="utf-8").read()).group(1)
+asi = sys.argv[1] if len(sys.argv) > 1 else os.path.join(root, "release", version, "soulswapper.asi")
 out = os.path.join(root, "release", "SoulSwapper-%s.zip" % version)
-files = [(asi, "modelswap.asi")]
+files = [(asi, "soulswapper.asi")]
 for name in sorted(os.listdir(root)):
     if name in ("README.md", "LICENSE") or (name.startswith("NOTICE") and name.endswith(".md")):
         files.append((os.path.join(root, name), name))
 for folder, _, names in sorted(os.walk(os.path.join(root, "defaults"))):
     for name in sorted(names):
         path = os.path.join(folder, name)
-        files.append((path, "modelswap/" + os.path.relpath(path, os.path.join(root, "defaults")).replace("\\", "/")))
+        files.append((path, "soulswapper/" + os.path.relpath(path, os.path.join(root, "defaults")).replace("\\", "/")))
 with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
     for path, name in files:
         info = zipfile.ZipInfo(name, (2026, 1, 1, 0, 0, 0))  # no dates of the computer it was made on

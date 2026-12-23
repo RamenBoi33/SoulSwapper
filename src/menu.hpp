@@ -3,7 +3,7 @@
 //   a clear window       over the game's takes keyboard and mouse while the menu is open; the game reads some of them past any
 //                        window, so its controls are off as well (view.hpp)
 //   the overlay          draws the last picture the tick made (no natives there)
-// Everything that is decided is decided on the tick. Included inside modelswap.cpp's namespace.
+// Everything that is decided is decided on the tick. Included inside soulswapper.cpp's namespace.
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 enum class Page { Main, People, Person, Sliders, Eyes, Skin, Characters, Character, Bikinis };
@@ -163,7 +163,7 @@ LRESULT CALLBACK ui_proc(HWND w, UINT m, WPARAM a, LPARAM b)
 DWORD WINAPI ui_run(void* self)
 {
     WNDCLASSW c{};
-    c.lpfnWndProc = &ui_proc, c.hInstance = static_cast<HINSTANCE>(self), c.lpszClassName = L"modelswap_keys", c.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));
+    c.lpfnWndProc = &ui_proc, c.hInstance = static_cast<HINSTANCE>(self), c.lpszClassName = L"soulswapper_keys", c.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));
     RegisterClassW(&c);
     HWND w = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_LAYERED, c.lpszClassName, L"", WS_POPUP, 0, 0, 1, 1, nullptr, nullptr, c.hInstance, nullptr);
     if (w)
@@ -1265,7 +1265,7 @@ void menu_mouse(const Input& in)
     else if (x >= at::BAR - 12 && x <= at::BAR_END + 12)
         m.drag = m.cur, menu_set(r, along);
 }
-// The keys modelswap.ini can name beside F1 to F24, the letters and the digits. (Not the ones the menu itself uses.)
+// The keys soulswapper.ini can name beside F1 to F24, the letters and the digits. (Not the ones the menu itself uses.)
 constexpr struct { const char* name; uint32_t vk; } KEY_NAMES[] = {
     {"INSERT", VK_INSERT}, {"HOME", VK_HOME}, {"END", VK_END}, {"PAGEUP", VK_PRIOR}, {"PAGEDOWN", VK_NEXT}, {"PAUSE", VK_PAUSE}, {"SCROLLLOCK", VK_SCROLL},
     {"`", VK_OEM_3}, {"-", VK_OEM_MINUS}, {"=", VK_OEM_PLUS}, {"[", VK_OEM_4}, {"]", VK_OEM_6}, {"\\", VK_OEM_5}, {"'", VK_OEM_7}, {",", VK_OEM_COMMA}, {".", VK_OEM_PERIOD}, {"/", VK_OEM_2}};
