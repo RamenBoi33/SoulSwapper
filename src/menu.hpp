@@ -202,14 +202,16 @@ DWORD WINAPI ui_run(void* self)
 }
 void VISE_CALL on_key(void*, uint32_t vk, int32_t down, uint32_t mods)
 {
-    if (!down || (mods & VISE_KEY_MOD_REPEAT) || (mods & (VISE_KEY_MOD_CTRL | VISE_KEY_MOD_ALT)) || g_grabbed.load())
+    if (!down || (mods & VISE_KEY_MOD_REPEAT) || g_grabbed.load())
         return;
-    if (vk == g_menu_key.load() || vk == g_add_key.load()) {
+    const bool shift = mods & VISE_KEY_MOD_SHIFT, ctrl = mods & VISE_KEY_MOD_CTRL, alt = mods & VISE_KEY_MOD_ALT;
+    const bool open = key_hit(g_menu_key.load(), vk, shift, ctrl, alt);
+    if (open || key_hit(g_add_key.load(), vk, shift, ctrl, alt)) {
         DWORD pid = 0;
         const HWND f = GetForegroundWindow();
         if (f && GetWindowThreadProcessId(f, &pid) && pid == GetCurrentProcessId())
             g_game_window.store(f);
-        (vk == g_menu_key.load() ? g_want_open : g_want_add).store(true);
+        (open ? g_want_open : g_want_add).store(true);
     }
 }
 
@@ -1123,10 +1125,13 @@ void menu_key(int k)
     }
     if (k >= 0x10000)
         return;
-    if (k == static_cast<int>(g_menu_key.load()))
-        return menu_close();
-    if (k == static_cast<int>(g_add_key.load()))
-        return grab_start();
+    {  // (the menu's own keys come without their modifiers: they are asked for here)
+        const bool shift = GetKeyState(VK_SHIFT) < 0, ctrl = GetKeyState(VK_CONTROL) < 0, alt = GetKeyState(VK_MENU) < 0;
+        if (key_hit(g_menu_key.load(), static_cast<uint32_t>(k), shift, ctrl, alt))
+            return menu_close();
+        if (key_hit(g_add_key.load(), static_cast<uint32_t>(k), shift, ctrl, alt))
+            return grab_start();
+    }
     const int n = static_cast<int>(m.rows.size());
     if (!n)
         return;
@@ -1260,20 +1265,53 @@ void menu_mouse(const Input& in)
     else if (x >= at::BAR - 12 && x <= at::BAR_END + 12)
         m.drag = m.cur, menu_set(r, along);
 }
-std::string key_name(uint32_t vk)
+// The keys modelswap.ini can name beside F1 to F24, the letters and the digits. (Not the ones the menu itself uses.)
+constexpr struct { const char* name; uint32_t vk; } KEY_NAMES[] = {
+    {"INSERT", VK_INSERT}, {"HOME", VK_HOME}, {"END", VK_END}, {"PAGEUP", VK_PRIOR}, {"PAGEDOWN", VK_NEXT}, {"PAUSE", VK_PAUSE}, {"SCROLLLOCK", VK_SCROLL},
+    {"`", VK_OEM_3}, {"-", VK_OEM_MINUS}, {"=", VK_OEM_PLUS}, {"[", VK_OEM_4}, {"]", VK_OEM_6}, {"\\", VK_OEM_5}, {"'", VK_OEM_7}, {",", VK_OEM_COMMA}, {".", VK_OEM_PERIOD}, {"/", VK_OEM_2}};
+std::string key_name(uint32_t key)
 {
+    const uint32_t vk = key & 0xffff;
+    std::string s = std::string(key & KEY_CTRL ? "Ctrl+" : "") + (key & KEY_ALT ? "Alt+" : "") + (key & KEY_SHIFT ? "Shift+" : "");
     if (vk >= VK_F1 && vk <= VK_F24)
-        return "F" + std::to_string(vk - VK_F1 + 1);
-    return vk ? std::string(1, static_cast<char>(vk)) : "";
+        return s + "F" + std::to_string(vk - VK_F1 + 1);
+    if (vk >= VK_NUMPAD0 && vk <= VK_NUMPAD9)
+        return s + "Num" + std::to_string(vk - VK_NUMPAD0);
+    for (const auto& k : KEY_NAMES)
+        if (k.vk == vk) {
+            std::string n = k.name;
+            for (size_t i = 1; i < n.size(); ++i)
+                n[i] = static_cast<char>(tolower(static_cast<unsigned char>(n[i])));
+            return s + (n == "Pageup" ? "PageUp" : n == "Pagedown" ? "PageDown" : n == "Scrolllock" ? "ScrollLock" : n);
+        }
+    return vk ? s + std::string(1, static_cast<char>(vk)) : "";
 }
-uint32_t key_of(std::string s)  // "F5", "F12", "K"; 0: not understood
+uint32_t key_of(std::string s)  // "F5", "K", "PageUp", "Num3", "Ctrl+Shift+F12"; 0: not understood
 {
     for (char& c : s)
         c = static_cast<char>(toupper(static_cast<unsigned char>(c)));
+    s.erase(std::remove(s.begin(), s.end(), ' '), s.end());
+    uint32_t mods = 0;
+    for (;;) {  // the modifiers in front, in any order
+        if (s.rfind("CTRL+", 0) == 0)
+            mods |= KEY_CTRL, s.erase(0, 5);
+        else if (s.rfind("ALT+", 0) == 0)
+            mods |= KEY_ALT, s.erase(0, 4);
+        else if (s.rfind("SHIFT+", 0) == 0)
+            mods |= KEY_SHIFT, s.erase(0, 6);
+        else
+            break;
+    }
     int n = 0;
-    if (s.size() > 1 && s[0] == 'F' && sscanf(s.c_str() + 1, "%d", &n) == 1 && n >= 1 && n <= 24)
-        return VK_F1 + n - 1;
-    return s.size() == 1 && isalnum(static_cast<unsigned char>(s[0])) ? static_cast<uint32_t>(s[0]) : 0;
+    char rest = 0;
+    if (s.size() > 1 && s[0] == 'F' && sscanf(s.c_str() + 1, "%d%c", &n, &rest) == 1 && n >= 1 && n <= 24)
+        return mods | (VK_F1 + n - 1);
+    if (s.size() == 4 && s.rfind("NUM", 0) == 0 && isdigit(static_cast<unsigned char>(s[3])))
+        return mods | (VK_NUMPAD0 + s[3] - '0');
+    for (const auto& k : KEY_NAMES)
+        if (s == k.name)
+            return mods | k.vk;
+    return s.size() == 1 && isalnum(static_cast<unsigned char>(s[0])) ? mods | static_cast<uint32_t>(s[0]) : 0;
 }
 void menu_view()
 {

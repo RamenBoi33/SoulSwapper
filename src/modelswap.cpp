@@ -74,8 +74,15 @@ std::string trim(std::string s)
     return a == std::string::npos ? "" : s.substr(a, s.find_last_not_of(" \t\r\n") - a + 1);
 }
 void set_shape();
+// The two keys of the mod, set in modelswap.ini: a key code in the low 16 bits, Shift / Ctrl / Alt above it. 0: no key.
+constexpr uint32_t KEY_SHIFT = 1u << 16, KEY_CTRL = 1u << 17, KEY_ALT = 1u << 18;
 uint32_t key_of(std::string s);
-std::atomic<uint32_t> g_menu_key{VK_F9}, g_add_key{VK_F3};
+std::atomic<uint32_t> g_menu_key{VK_F5}, g_add_key{VK_F3};
+// Is this press the key `bind`? Ctrl and Alt have to be as the setting says; Shift only counts where the setting names it.
+bool key_hit(uint32_t bind, uint32_t vk, bool shift, bool ctrl, bool alt)
+{
+    return bind && (bind & 0xffff) == vk && ctrl == ((bind & KEY_CTRL) != 0) && alt == ((bind & KEY_ALT) != 0) && (shift || !(bind & KEY_SHIFT));
+}
 void read_ini(bool first)
 {
     std::error_code ec;
@@ -119,6 +126,8 @@ void read_ini(bool first)
         else if (key == "menu_key" || key == "add_key") {
             if (const uint32_t k = key_of(val))
                 (key == "menu_key" ? g_menu_key : g_add_key).store(k);
+            else if (key == "add_key" && (val == "none" || val == "off" || val.empty()))
+                g_add_key.store(0);  // no key for it: the menu still has "Save the woman nearest to Lucia"
             else
                 logf("ini: %s '%s' is not a key", key.c_str(), val.c_str());
         }

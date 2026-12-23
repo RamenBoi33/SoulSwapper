@@ -670,6 +670,11 @@ int main(int c, char** a)
     keys({VK_RETURN}); OK(!skin::any() && skin::tan_set() == 0);
     keys({VK_ESCAPE, VK_ESCAPE}); OK(!g_menu.open && !g_grabbed);
     on_key(nullptr, VK_F3, 1, 0), menu_tick(); OK(!g_menu.open && g_pic_any);
+    // the names a key can have in the ini, with Ctrl / Alt / Shift in front
+    OK(key_of("f5") == VK_F5 && key_of("Ctrl + Shift+k") == (uint32_t('K') | KEY_CTRL | KEY_SHIFT) && key_of("PageUp") == VK_PRIOR && key_of("num3") == VK_NUMPAD3 && key_of("[") == VK_OEM_4 && !key_of("banana") && !key_of("F25") && !key_of("F5x") && !key_of("none"));
+    OK(key_name(key_of("alt+num3")) == "Alt+Num3" && key_name(key_of("ctrl+pagedown")) == "Ctrl+PageDown" && key_name(VK_F5) == "F5" && key_name('K') == "K" && key_name(key_of("shift+insert")) == "Shift+Insert");
+    OK(key_hit(VK_F5, VK_F5, false, false, false) && key_hit(VK_F5, VK_F5, true, false, false) && !key_hit(VK_F5, VK_F5, false, true, false) && !key_hit(0, 0, false, false, false) &&
+       key_hit(VK_F5 | KEY_CTRL, VK_F5, false, true, false) && !key_hit(VK_F5 | KEY_CTRL, VK_F5, false, false, false) && !key_hit(VK_F5 | KEY_SHIFT, VK_F5, false, false, false));
     picture((out / "menu_notice.txt").string().c_str());
     g_now += 60, menu_tick(); OK(!g_pic_any);
     // a load closes it

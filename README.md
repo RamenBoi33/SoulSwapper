@@ -29,7 +29,7 @@ if that is not 1.0.2.1's. Expect rough edges.
 | Game | GTA VI, build **1.0.2.1**. On any other build the mod stays off. |
 | Runner | Vodka **0.9.0** |
 | Mod loader | VISE **0.9.7**, with its `plugins` folder |
-| Keys | `F9` and `F3` free. Vodka's performance overlay must be off or on another key, see [below](#free-the-keys). |
+| Keys | `F5` and `F3` free, or [your own keys](#change-the-keys). Vodka's performance overlay must not be on either, see [below](#free-the-keys). |
 | Not at the same time | The Modmee Character Editor. Only one of the two can be on, see [below](#with-modmee-installed). |
 
 ## Install
@@ -47,17 +47,37 @@ README.md, LICENSE, NOTICE*.md
 1. Close the game.
 2. Copy `modelswap.asi` **and** the `modelswap` folder into the `plugins` folder of your Vodka install, so you have
    `plugins\modelswap.asi` and `plugins\modelswap\modelswap.ini`.
-3. [Free the keys](#free-the-keys): Vodka's performance overlay must not be on `F9` or `F3`.
-4. Start the game and press `F9`.
+3. [Free the keys](#free-the-keys): Vodka's performance overlay must not be on `F5` or `F3`.
+4. Start the game and press `F5`.
 
 ### Free the keys
 
-Soul Swapper uses `F9` for its menu and `F3` to save the nearest woman. Vodka's **performance overlay** has a key of
-its own, and `F9` is its usual one. Before you play, make sure that key is **off, or set to a key that is neither
-`F9` nor `F3`**. In Vodka 0.9.0 the overlay key is set in the in-game settings (`F10`) or in the launcher.
+Soul Swapper uses `F5` for its menu and `F3` to save the nearest woman. Vodka's **performance overlay** has a key of
+its own (`F9` unless you changed it). Before you play, make sure that key is **off, or set to a key that is neither
+`F5` nor `F3`**. In Vodka 0.9.0 the overlay key is set in the in-game settings (`F10`) or in the launcher.
 
-If you would rather keep Vodka's key, change Soul Swapper's instead: `menu_key` and `add_key` in
-`plugins\modelswap\modelswap.ini`.
+If you would rather keep Vodka's key, change Soul Swapper's instead.
+
+### Change the keys
+
+Both keys are set in `plugins\modelswap\modelswap.ini`, a text file you can edit with Notepad. Nothing has to be done
+in the game or in the mod's menu, and a change made while the game runs is picked up within a second.
+
+```ini
+menu_key = F5
+add_key = F3
+```
+
+| You can write | Examples |
+|---|---|
+| A function key, a letter or a digit | `F5`, `F12`, `K`, `7` |
+| A number pad key | `Num0` to `Num9` |
+| One of these named keys | `Insert`, `Home`, `End`, `PageUp`, `PageDown`, `Pause`, `ScrollLock` |
+| One of these signs | `` ` `` `-` `=` `[` `]` `\` `'` `,` `.` `/` |
+| Ctrl, Alt or Shift in front | `Ctrl+F5`, `Alt+K`, `Ctrl+Shift+Home` |
+| No key for saving a woman | `add_key = none` (the menu has the same thing as an entry) |
+
+A key the file cannot read is left as it was, and the log names it.
 
 **Updating**
 
@@ -91,15 +111,15 @@ powershell -ExecutionPolicy Bypass -File switch.ps1 status
 
 | Key | What it does |
 |---|---|
-| `F9` | Opens and closes the Soul Swapper menu |
+| `F5` | Opens and closes the Soul Swapper menu |
 | `F3` | Saves the woman nearest to Lucia, without opening the menu |
 
-Both can be changed in `plugins\modelswap\modelswap.ini` (`menu_key`, `add_key`).
+Both can be changed in a text file, see [change the keys](#change-the-keys).
 
 The menu works with the keyboard and the mouse: click an entry, drag a bar, middle-click and drag to move the camera.
 The game's own controls are off while it is open.
 
-1. Press `F9`, open **Saved women**, pick one and choose **Put on Lucia**.
+1. Press `F5`, open **Saved women**, pick one and choose **Put on Lucia**.
 2. Open **Body and skin** to change proportions and skin.
 3. Open **Eye colour** to give her a colour of your own.
 4. When you like her, **Save as a new character**.
@@ -183,8 +203,8 @@ off.
 
 | What you see | Likely reason |
 |---|---|
-| `F9` opens Vodka's performance overlay, or both at once | Vodka's overlay key is still `F9`: [free the keys](#free-the-keys) |
-| `F9` does nothing | The file is not in `plugins`, VISE is not loaded, or the log says `NOT RUNNING` |
+| A key opens Vodka's performance overlay as well | Both use the same key: [free the keys](#free-the-keys) or [change the keys](#change-the-keys) |
+| `F5` does nothing | The file is not in `plugins`, VISE is not loaded, or the log says `NOT RUNNING` |
 | `NOT RUNNING: this is not game build 1.0.2.1` | Another game build. The mod does not guess. |
 | `NOT RUNNING: Modmee is on as well` | Move one of the two out of `plugins` |
 | "Eye colour does not work with this game or renderer version." | The eye colour part checks the renderer as well and stays off when it does not know it |
