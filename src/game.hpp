@@ -87,6 +87,9 @@ std::string detour_of(uintptr_t at)
     }
     return "memory of another mod";
 }
+// The build's own bytes, or another mod's executable jump in front of them (LarpMoreBetter replaces the hot lock
+// routines): calling through the RVA still reaches the same ABI.
+bool site_or_detour_at(uintptr_t base, const Site& s) { return site_at(base, s) || !detour_of(base + s.rva).empty(); }
 bool find_image()
 {
     uintptr_t cur = 0x10000;
@@ -98,7 +101,7 @@ bool find_image()
             int32_t at = 0;
             uint32_t pe = 0, size = 0;
             if (rd(b, mz) && mz == 0x5A4D && rd(b + 0x3C, at) && at > 0 && at < 0x1000 && rd(b + at, pe) && pe == 0x4550 && rd(b + at + 80, size) &&
-                size > S_MODEL_REQUEST_RELEASE.rva && site_at(b, S_OUTFIT_LOOKUP) && site_at(b, S_LOCK_ENTER) && site_at(b, S_LOCK_LEAVE)) {
+                size > S_MODEL_REQUEST_RELEASE.rva && site_at(b, S_OUTFIT_LOOKUP) && site_or_detour_at(b, S_LOCK_ENTER) && site_or_detour_at(b, S_LOCK_LEAVE)) {
                 g_base = b;
                 logf("game 1.0.2.1 found at %p", reinterpret_cast<void*>(b));
                 return true;
