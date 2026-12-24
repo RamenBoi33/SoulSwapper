@@ -231,7 +231,8 @@ struct Ped {
     vise::NativeHandle h{};
     int on = -1;    // our outfit on her
     int pend = -1;  // ours, waiting for its files
-    bool pend_check = true;  // the ped's clothes/styles must still be the pending outfit's before it goes on
+    bool pend_check = true;  // the ped's clothes/styles must still be what the pending outfit was made from
+    Row pend_base;           // what she wore besides body/head/skin when the pending outfit was asked for
     double pend_at = 0, seen = 0;
     bool ours = false;    // the last look at her found the donor's body on her
     Item eyes{};          // the eye piece she had on then
@@ -567,7 +568,7 @@ void answer_own(HookRegs* r, uintptr_t ped, uint64_t token, const Row& game)
     if (now)
         hand(r, g_outs[id]), p->on = id;
     else
-        p->pend = id, p->pend_at = g_now, p->pend_check = true;
+        p->pend = id, p->pend_at = g_now, p->pend_check = true, p->pend_base = dressed_parts(game);
     ++g_own;
     logf("dressed %p: the donor is not in memory and the game's outfit has no whole body - Lucia's own %s: %s", reinterpret_cast<void*>(ped), now ? "at once" : "follows",
          diff(game, want).c_str());
@@ -645,7 +646,7 @@ void answer(HookRegs* r, uintptr_t ped, uint64_t token, bool photo)
         keep = same_pieces(dressed_parts(was->second.want), dressed_parts(want));
     if (keep)
         hand(r, was->second);
-    p->pend = id, p->pend_at = g_now, p->pend_check = !keep;
+    p->pend = id, p->pend_at = g_now, p->pend_check = !keep, p->pend_base = dressed_parts(game);
     ++g_later;
     logf("dressed %p (%s): ours follows when its files are in%s, %u -> %zu pieces: %s", reinterpret_cast<void*>(ped), ped == player_ptr() ? "played" : "copy or companion",
          keep ? " (the last one stays till then)" : "", n, want.size(), diff(game, want).c_str());
@@ -1075,7 +1076,7 @@ void look_at(Ped& p, bool played)
         const int id = out_for(own);
         if (id < 0 || !same_pieces(g_outs[id].want, own))
             return;
-        ++p.tries, p.pend = id, p.pend_at = g_now, p.pend_check = true;
+        ++p.tries, p.pend = id, p.pend_at = g_now, p.pend_check = true, p.pend_base = dressed_parts(row);
         logf("%p: the donor is still not in memory and her body is not whole - Lucia's own goes on", reinterpret_cast<void*>(p.ptr));
         return;
     }
@@ -1129,7 +1130,7 @@ void look_at(Ped& p, bool played)
         g_undies.id = id;
     }
     ++p.tries;
-    p.pend = id, p.pend_at = g_now, p.pend_check = true;
+    p.pend = id, p.pend_at = g_now, p.pend_check = true, p.pend_base = dressed_parts(row);
     logf("%p (%s) %s: %s", reinterpret_cast<void*>(p.ptr), played ? "played" : "copy or companion", right ? "gets her skin details" : !dressed ? "changes for the menu" : "is not right", diff(row, want).c_str());
     p.redo = false;
 }
@@ -1288,14 +1289,16 @@ void run()
     compat::g_ext.refresh(g_now);
     sync_compat_settings();
     {
-        static bool told_ext = false, told_shop = false;
-        if (compat::g_ext.owns_styles() != told_ext) {
-            told_ext = compat::g_ext.owns_styles();
-            logf("ExtendedShops API %s", told_ext ? "found: it owns the style slots and wardrobe" : "not found");
+        static int told_ext = -1, told_shop = -1;
+        const int ext = compat::g_ext.owns_styles() ? 1 : 0;
+        if (ext != told_ext) {
+            told_ext = ext;
+            logf("ExtendedShops API %s", ext ? "found: it owns the style slots and wardrobe" : "not found");
         }
-        if (compat::g_ext.in_shop() != told_shop) {
-            told_shop = compat::g_ext.in_shop();
-            logf("ExtendedShops API: shop menu %s", told_shop ? "open" : "closed");
+        const int shop = compat::g_ext.in_shop() ? 1 : 0;
+        if (shop != told_shop) {
+            told_shop = shop;
+            logf("ExtendedShops API: shop menu %s", shop ? "open" : "closed");
         }
     }
     world_state();
@@ -1357,7 +1360,7 @@ void run()
                 // preview or purchase does not always come through the dress hook). Never put the old look over it.
                 if (p.pend_check) {
                     const Row now = capture(p.h);
-                    if (!now.empty() && !same_pieces(dressed_parts(now), dressed_parts(g_outs[p.pend].want))) {
+                    if (!now.empty() && !same_pieces(dressed_parts(now), p.pend_base)) {
                         logf("the look on %p changed since it was asked for - the pending outfit is dropped", reinterpret_cast<void*>(p.ptr));
                         p.pend = -1;
                         g_look_now.store(true);
