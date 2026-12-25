@@ -89,7 +89,7 @@ void settings_out(std::ostream& f)
     char b[48] = "none";
     if (iris::want >= 0)
         snprintf(b, sizeof b, "%06X", iris::want);
-    f << "look " << g_look << "\nshape " << g_shape_of << "\nmarksof " << (g_marks_of.empty() ? "none" : g_marks_of) << "\ntintsof " << (g_tints_of.empty() ? "none" : g_tints_of) << "\neyes " << b << "\nskin " << skin::g_amount[0] << " " << skin::g_amount[1] << " " << skin::g_amount[2] << "\ncolour "
+    f << "look " << g_look << "\nshape " << g_shape_of << "\nmarksof " << (g_marks_of.empty() ? "none" : g_marks_of) << "\ntintsof " << (g_tints_of.empty() ? "none" : g_tints_of) << "\neyes " << b << "\nbody " << skin::g_body_variant.load() << "\nskin " << skin::g_amount[0] << " " << skin::g_amount[1] << " " << skin::g_amount[2] << "\ncolour "
       << skin::g_amount[skin::TONE] << " " << skin::g_amount[skin::WARM] << "\nlayers " << skin::g_amount[skin::FLUSH] << " " << skin::g_amount[skin::SPOTS] << "\ncold " << skin::g_amount[skin::COLD] << "\nhue " << skin::g_amount[skin::HUE] << "\n";
     for (int k = 0; k < skin::PICKS; ++k)
         for (int z = 0; z < 3; ++z)
@@ -146,6 +146,7 @@ void settings_clear()
             skin::pick(k, z, 0), skin::share(k, z, 100);
     for (int w = 0; w < skin::COUNT; ++w)
         skin::set(w, 0);
+    skin::body_variant(0);
     skin::tan_shape(0), skin::leg_kind(0), skin::chest_kind(0);
     for (int i = 0; i < jiggle::N; ++i)
         jiggle::set(i, jiggle::DEF[i]);
@@ -190,6 +191,8 @@ bool settings_in(const std::string& l)
     }
     else if (sscanf(l.c_str(), "veinlook %d %d", &k[0], &k[1]) == 2)
         skin::set(skin::BLUE_VEINS, k[0]), skin::leg_kind(k[1]);
+    else if (sscanf(l.c_str(), "body %d", &k[0]) == 1)
+        skin::body_variant(k[0]);
     else if (sscanf(l.c_str(), "areola %d", &k[0]) == 1)
         skin::set(skin::AREOLA, k[0]);
     else if (sscanf(l.c_str(), "conditions %d", &k[0]) == 1)
@@ -368,7 +371,7 @@ rule::Donor donor_of(const people::Person& p, std::string* no = nullptr)
         return p.plain ? g_lucia_own : g_salon;
     people::Person q = p;
     q.marks = g_marks_of == p.file;  // her freckle pieces go on only with her own head and body
-    const auto f = people::fit(q, g_kinds);
+    const auto f = people::fit(q, g_kinds, skin::g_body_variant.load());
     if (no)
         *no = f.no;
     return f.no.empty() ? f.donor : rule::Donor{};
@@ -492,6 +495,7 @@ Character* character(const std::string& file);
 // and tan she has. Nothing of it is 0 only because it is a reset.
 struct SkinOwn {
     int amount[skin::COUNT] = {};
+    int body = 0;  // body skin normal variant
     int legs = 0, chest = 0;  // the drawings of their veins
     uint32_t pick[skin::PICKS][3] = {};
     int share[skin::PICKS][3] = {{100, 100, 100}, {100, 100, 100}, {100, 100, 100}, {100, 100, 100}, {100, 100, 100}};
@@ -524,6 +528,8 @@ SkinOwn skin_own()
             put(skin::TONE, k[0]), put(skin::WARM, k[1]);
         else if (is("layers %d %d", 2))
             put(skin::FLUSH, k[0]), put(skin::SPOTS, k[1]);
+        else if (is("body %d", 1))
+            o.body = std::clamp(k[0], 0, 3);
         else if (is("cold %d", 1))
             put(skin::COLD, k[0]);
         else if (is("hue %d", 1))
@@ -562,6 +568,8 @@ SkinOwn skin_own()
 }
 bool skin_is(const SkinOwn& o)  // nothing changed since
 {
+    if (skin::g_body_variant.load() != o.body)
+        return false;
     for (int w = 0; w < skin::COUNT; ++w)
         if (skin::g_amount[w] != o.amount[w])
             return false;
@@ -575,6 +583,7 @@ bool skin_is(const SkinOwn& o)  // nothing changed since
 }
 void skin_back(const SkinOwn& o)
 {
+    skin::body_variant(o.body);
     for (int w = 0; w < skin::COUNT; ++w)
         skin::set(w, o.amount[w]);
     skin::leg_kind(o.legs), skin::chest_kind(o.chest);
@@ -692,6 +701,7 @@ void read_people()  // at the start, after donor.txt and body.txt
             if (sscanf(l.c_str(), "%x", &h) == 1 && h)
                 g_worn_ever.insert(h);
     eyes_read();
+    skin::g_body_variant.store(0);
     skin::tan_shape(0);
     g_sliders.clear(), g_old = {}, g_marks_of.clear(), g_tints_of.clear();
     g_nude_on = false, g_kept.clear();
@@ -1045,6 +1055,7 @@ bool state_use(std::istream& f, const std::string& name, std::string character)
                 return say(who + ": " + why), false;
     const bool pieces = freckle_pieces(g_marks_of, g_look);
     const auto kept = g_kept;
+    const int was_body = skin::g_body_variant.load();
     settings_clear();
     for (const auto& x : lines)
         settings_in(x);
@@ -1055,7 +1066,7 @@ bool state_use(std::istream& f, const std::string& name, std::string character)
     g_character = character;
     if (g_kept != kept)
         kept_changed();
-    if (g_look != lp->file || pieces != freckle_pieces(g_marks_of, lp->file) || g_change.on) {
+    if (g_look != lp->file || pieces != freckle_pieces(g_marks_of, lp->file) || was_body != skin::g_body_variant.load() || g_change.on) {
         change_to(lp->file);
         if (g_change.on)
             g_change.keep_shape = sp->file;

@@ -234,6 +234,20 @@ int main(int c, char** a)
         p.items.push_back({0xbadc0de4, people::BASE, 0x9dcafaca}); p.items.push_back({0xbadc0de5, people::BASE, 0});           // moles; a place not known
         auto f1 = people::fit(p, k); OK(f1.no.empty() && f1.marks == 1 && f1.layers == 1);
         OK(!has(f1.donor.core, 0xbadc0de1) && !has(f1.donor.core, 0xbadc0de2) && !has(f1.donor.core, 0xbadc0de3) && has(f1.donor.core, 0xbadc0de4) && !has(f1.donor.core, 0xbadc0de5));
+        {   // body skin normal variants keep the same tone (and so the head still matches): classic, toned, heavy
+            people::Person q = taco;
+            for (auto& i : q.items) {
+                const uint32_t place = i.place ? i.place : people::known_place(i.h);
+                if (place == people::P_UPPER) i.h = 0x499da9b2;
+                else if (place == people::P_LOWER) i.h = 0x09a9d095;
+            }
+            OK(has(people::fit(q, k).donor.core, 0x499da9b2) && has(people::fit(q, k).donor.core, 0x09a9d095));
+            const auto d1 = people::fit(q, k, 1).donor;
+            OK(d1.upper == 0x6675a3a8 && d1.lower == 0x06bed6f8 && d1.bare.nipples == 0xc13281a0 && d1.bare.lower == 0xd292a2e0);
+            const auto d2 = people::fit(q, k, 2).donor;
+            OK(d2.upper == 0xd1478b4f && d2.lower == 0x88eb74e6 && d2.bare.nipples == 0xc13281a0 && d2.bare.lower == 0xd292a2e0);
+            OK(people::fit(q, k, 3).donor.upper == 0x499da9b2 && people::fit(q, k, 3).donor.lower == 0x09a9d095);
+        }
         {   // somebody else's tattoos never come across: at any place of a tattoo, whatever the user or an old file switched on
             people::Person q = p; q.layers = true; uint32_t h = 0xbadc1000; int over = 0;
             for (const uint32_t at : TATTOO_PLACES) q.items.push_back({++h, people::BASE, at}), q.extra.insert(h);

@@ -9,6 +9,7 @@
 #include <ostream>
 #include <set>
 #include <string>
+#include "body_variants.hpp"
 #include "game_owned.hpp"
 #include "people_tables.hpp"
 #include "skin_pieces.hpp"
@@ -141,11 +142,10 @@ inline std::vector<Piece> other_layers(const Person& p, const rule::Kinds& kinds
     std::stable_sort(v.begin(), v.end(), [&](const Piece& a, const Piece& b) { return group(p, a.h) == GROUP_BODY_SKIN && group(p, b.h) != GROUP_BODY_SKIN; });
     return v;
 }
-
 // What of their pieces goes on Lucia. Places not known yet are filled in by the caller first (the game knows them while the
 // person is in memory). Clothes, badges, jewellery, hair, makeup, nails, tattoos and body hair never do, except other layers
 // the user switched on for her.
-inline Fit fit(const Person& p, const rule::Kinds& kinds)
+inline Fit fit(const Person& p, const rule::Kinds& kinds, int body_variant = 0)
 {
     Fit f;
     if (f.no = allowed(p); !f.no.empty())
@@ -166,18 +166,19 @@ inline Fit fit(const Person& p, const rule::Kinds& kinds)
             f.left.push_back({i.h, i.v});
             continue;
         }
-        if (rule::has(d.core, i.h))
+        const uint32_t h = body_variant ? body_variants::shape_of(i.h, body_variant - 1) : i.h;
+        if (rule::has(d.core, h))
             continue;
-        d.core.push_back({i.h, i.v});
+        d.core.push_back({h, i.v});
         teeth |= place == P_TEETH, common |= place == P_COMMON;
         if (place == P_FACE)
-            d.face = i.h;
+            d.face = h;
         if (place == P_HEAD)  // by where it goes: the lists of heads and bodies do not have everybody's
-            d.at_head = i.h;
+            d.at_head = h;
         else if (place == P_UPPER)
-            d.at_upper = i.h;
+            d.at_upper = h;
         else if (place == P_LOWER)
-            d.at_lower = i.h;
+            d.at_lower = h;
         if (place == P_BROW_COLOUR)  // a brow colour of the game's goes over it
             d.under.insert(i.h);
     }
