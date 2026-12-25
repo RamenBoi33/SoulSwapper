@@ -66,13 +66,37 @@ int main(int c, char** a)
         Row w = dress(good, false, d, s, k, m); OK(w.size() == good.size() - 3);  // (less the donor's lashes and the two natural colours under her made-up pair)
         for (const auto& i : good) OK(has(w, i.h) != face_hair(i.h));
     }
+    {   // nipples, vulva and pubic hair: the game's say when she is bare, on the donor's body the pieces that fit it
+        OK(d.bare.nipples == 0x768f20fb && d.bare.lower == 0x2dd24e78);                // the game's pairs for 806b7d17, 2d338191
+        OK(nipples_of(0x12345678) == anatomy::LUCIA_NIPPLES && nipples_of(0x4a597a36) == 0x1e0360b1 && nipples_of(0x0e906361) == 0xc4f3abea);
+        OK(lower_of(0x322b75c7) == 0x0d0f4c0d && !lower_of(0x07d27af3) && !lower_of(0x12345678));
+        Row bare; for (const auto& i : native) if (!clothing(i.h)) bare.push_back(i);  // her undressed look, as the game has it
+        bare.push_back({anatomy::LUCIA_NIPPLES, 0x44e21c90}); bare.push_back({anatomy::LUCIA_BODY_HAIR, 0x44e21c90});
+        const Row w = dress(bare, false, d, s, k, m);
+        OK(has(w, 0x768f20fb) && !has(w, anatomy::LUCIA_NIPPLES) && has(w, anatomy::LUCIA_BODY_HAIR) && has(w, 0x2dd24e78));
+        OK(std::count_if(w.begin(), w.end(), [](const Item& i) { return nipple(i.h); }) == 1);
+        OK(worn(w, d, s, k) && dress(w, false, d, s, k, m) == w);                       // settled
+        const Row dressed = dress(native, false, d, s, k, m);                           // in clothes: neither, as the game has it
+        OK(std::none_of(dressed.begin(), dressed.end(), [](const Item& i) { return anatomy_piece(i.h); }));
+        const Row mine = own(bare, d, s, k, m);                                         // Lucia's own body: her own nipples
+        OK(has(mine, anatomy::LUCIA_NIPPLES) && !has(mine, 0x768f20fb) && has(mine, anatomy::LUCIA_BODY_HAIR) && !has(mine, 0x2dd24e78));
+        Row top = bare; std::erase_if(top, [](const Item& i) { return body_hair(i.h); });  // bare above only: no vulva
+        const Row t = dress(top, false, d, s, k, m); OK(has(t, 0x768f20fb) && !has(t, 0x2dd24e78));
+        Donor other = d; other.off.insert(0x768f20fb);                                  // worn under another donor: still hers
+        OK(has(dress(bare, false, other, s, k, m), 0x768f20fb));
+        Settings dr = s; dr.drop = {0x768f20fb, anatomy::LUCIA_BODY_HAIR, 0x2dd24e78};   // the user's list takes them off
+        const Row none = dress(bare, false, d, dr, k, m);
+        OK(!has(none, 0x768f20fb) && !has(none, anatomy::LUCIA_BODY_HAIR) && !has(none, 0x2dd24e78) && worn(none, d, dr, k));
+    }
     OK(dress({}, false, d, s, k, m).empty());
     OK(dress(native, false, Donor{}, s, k, m).empty());
-    {   // tattoos: off by default, the game's with tattoos=1
+    {   // her own tattoos stay, a mod's too; hide_tattoos=1 takes the ones the mod knows off
         uint32_t t = 0; for (size_t i = 0; i < std::size(tables::LOOK); ++i) if (tattoo(tables::LOOK_KIND[i])) { t = tables::LOOK[i]; break; }
         Row r = native; r.push_back({t, 0x44e21c90});
-        OK(t && !has(dress(r, false, d, s, k, m), t));
-        Settings on = s; on.tattoos = true; OK(has(dress(r, false, d, on, k, m), t));
+        r.push_back({0xbadc0dea, 0x44e21c90});
+        const Row w = dress(r, false, d, s, k, m); OK(t && has(w, t) && has(w, 0xbadc0dea) && worn(w, d, s, k));
+        Kinds live = k; live.live[0xbadc0dea] = 20;
+        Settings hide = s; hide.hide_tattoos = true; const Row off = dress(r, false, d, hide, live, m); OK(!has(off, t) && !has(off, 0xbadc0dea) && !worn(w, d, hide, live) && worn(off, d, hide, live));
         Settings dr = s; dr.drop.insert(0x4f4a1246); OK(!has(dress(native, false, d, dr, k, m), 0x4f4a1246)); OK(has(dress(native, false, d, s, k, m), 0x4f4a1246));
     }
     {   // salon: a new hair colour stays, taking makeup off is respected
@@ -210,6 +234,15 @@ int main(int c, char** a)
         p.items.push_back({0xbadc0de4, people::BASE, 0x9dcafaca}); p.items.push_back({0xbadc0de5, people::BASE, 0});           // moles; a place not known
         auto f1 = people::fit(p, k); OK(f1.no.empty() && f1.marks == 1 && f1.layers == 1);
         OK(!has(f1.donor.core, 0xbadc0de1) && !has(f1.donor.core, 0xbadc0de2) && !has(f1.donor.core, 0xbadc0de3) && has(f1.donor.core, 0xbadc0de4) && !has(f1.donor.core, 0xbadc0de5));
+        {   // somebody else's tattoos never come across: at any place of a tattoo, whatever the user or an old file switched on
+            people::Person q = p; q.layers = true; uint32_t h = 0xbadc1000; int over = 0;
+            for (const uint32_t at : TATTOO_PLACES) q.items.push_back({++h, people::BASE, at}), q.extra.insert(h);
+            q.extra.insert(0xbadc0de1);
+            const auto f2 = people::fit(q, k); OK(f2.no.empty() && has(f2.donor.core, 0xbadc0de1));
+            for (const auto& i : f2.donor.core) over += i.h > 0xbadc1000 && i.h <= h;
+            OK(over == 0 && h == 0xbadc1000 + std::size(TATTOO_PLACES));
+            for (const auto& i : people::other_layers(q, k)) OK(!tattoo_place(i.place));
+        }
         p.marks = false, p.layers = true; f1 = people::fit(p, k);
         OK(has(f1.donor.core, 0xbadc0de1) && !has(f1.donor.core, 0xbadc0de2) && !has(f1.donor.core, 0xbadc0de3) && !has(f1.donor.core, 0xbadc0de4) && !has(f1.donor.core, 0xbadc0de5));
         std::map<uint32_t, float> own; people::slide(own, people::SLIDERS[0], -0.3f); OK(own[0x377b0101] == 0 && std::fabs(own[0x48f90678] - 0.3f) < 1e-5f && std::fabs(people::slider_of(own, people::SLIDERS[0]) + 0.3f) < 1e-5f);

@@ -11,8 +11,9 @@
 // The layers' numbers: fxceless/VICBBE and Modmee. Included inside soulswapper.cpp's namespace.
 // SPDX-License-Identifier: GPL-3.0-or-later
 namespace skin {
-enum What { STRETCH, CELLULITE, TAN, TONE, WARM, FLUSH, SPOTS, COLD, HUE, COUNT };  // TONE, WARM and HUE: -100..100, darker and redder above 0. COLD: the whole-zone tint's other number. HUE: the pigment's second number
-inline constexpr const char* NAMES[COUNT] = {"Stretch marks", "Cellulite", "Tan lines", "Lighter / darker skin", "Paler / redder skin", "Sunburn and flush", "Freckles and moles", "Cold / blue tint", "Pigment mix"};
+enum What { STRETCH, CELLULITE, TAN, TONE, WARM, FLUSH, SPOTS, COLD, HUE, VEINS, AREOLA, MARKS, ARM_VEINS, BELLY_VEINS, LEG_VEINS, BLUE_VEINS, COUNT };  // TONE, WARM and HUE: -100..100, darker and redder above 0. COLD: the whole-zone tint's other number. HUE: the pigment's second number
+inline constexpr const char* NAMES[COUNT] = {"Stretch marks", "Cellulite", "Tan lines", "Lighter / darker skin", "Paler / redder skin", "Sunburn and flush", "Freckles and moles", "Cold / blue tint", "Pigment mix", "Chest veins", "Areolas", "Marks", "Arm veins", "Belly veins", "Leg veins", "Blue veins"};
+std::atomic<int> g_leg_kind{0}, g_chest_kind{0};  // which of the drawings of the legs' veins, and of the chest's
 constexpr bool two_way(int what) { return what == WARM || what == TONE; }
 struct Detail {
     uint32_t id;  // 0: from the tan's set, or a layer of ours
@@ -22,8 +23,10 @@ struct Detail {
 // In the order they go in. The colour comes first and as a whole: a head and a body of two colours is worse than none.
 // id 0: the user's choice, or a layer of ours.
 constexpr Detail DETAILS[] = {{0, 0, TONE}, {0, 1, TONE}, {0, 2, TONE}, {0, 3, TONE}, {0, 4, TONE}, {0, 0, WARM}, {0, 1, WARM}, {0, 2, WARM}, {0, 0, TAN}, {0, 1, TAN}, {0, 2, TAN}, {0, 0, FLUSH}, {0, 1, FLUSH}, {0, 2, FLUSH},
-                              {0, 0, SPOTS}, {0, 1, SPOTS}, {0, 2, SPOTS}, {0xa4c3f474, 2, CELLULITE}, {0xad9c3ca0, 1, STRETCH}, {0x4aecc0c7, 2, STRETCH}};
+                              {0, 1, AREOLA}, {0, 0, SPOTS}, {0, 1, SPOTS}, {0, 2, SPOTS}, {0, 0, MARKS}, {0, 1, MARKS}, {0, 2, MARKS}, {0xa4c3f474, 2, CELLULITE}, {0xad9c3ca0, 1, STRETCH}, {0x4aecc0c7, 2, STRETCH},
+                              {0, 1, VEINS}, {0, 1, ARM_VEINS}, {0, 1, BELLY_VEINS}, {0, 2, LEG_VEINS}};
 constexpr int N = static_cast<int>(std::size(DETAILS));
+static_assert(N <= 32);  // a bit each
 // A tan is a set of three layers, head, upper and lower body, that belong together: these are worn together by the game's own
 // people (read from the running game, the most common first). One from another set gives edges at the neck and waist.
 constexpr uint32_t TAN_SETS[][3] = {
@@ -68,11 +71,15 @@ struct World {
 std::atomic<int> g_amount[COUNT]{};  // 0..100, the colour's two -100..100
 std::atomic<int> g_tan{0};           // which of TAN_SETS was last asked for
 // What the user chose of the game's own, by sort (PICK_TAN...) and zone: a layer's number, 0 none.
-enum { PICK_TAN, PICK_FLUSH, PICK_SPOTS, PICKS };
-constexpr What PICK_WHAT[PICKS] = {TAN, FLUSH, SPOTS};
-constexpr const char* PICK_NAMES[PICKS] = {"Tan line", "Sunburn", "Freckles"};
+enum { PICK_TAN, PICK_FLUSH, PICK_SPOTS, PICK_AREOLA, PICK_MARK, PICKS };  // (saved by number: new ones go last)
+constexpr bool of_marks(int pick) { return pick >= PICK_SPOTS; }  // they come with a woman's freckles, the others with her tan
+constexpr What PICK_WHAT[PICKS] = {TAN, FLUSH, SPOTS, AREOLA, MARKS};
+constexpr const char* PICK_NAMES[PICKS] = {"Tan line", "Sunburn", "Freckles", "Areolas", "Marks"};
 constexpr const char* ZONE_NAMES[3] = {"face", "top", "legs and hips"};
 std::atomic<uint32_t> g_pick[PICKS][3]{};
+// ... and how much of the bar's strength each zone has, in hundredths: a woman's face may have her freckles at 30 and
+// her body at 100. The user's own choice of a layer has the whole bar.
+std::atomic<int> g_share[PICKS][3] = {{100, 100, 100}, {100, 100, 100}, {100, 100, 100}, {100, 100, 100}, {100, 100, 100}};
 struct Choice {
     const uint32_t* ids;
     int n;
@@ -82,7 +89,9 @@ constexpr Choice choices(int pick, int zone)
     using namespace skin_tables;
     constexpr Choice ALL[PICKS][3] = {{{TAN_0, static_cast<int>(std::size(TAN_0))}, {TAN_1, static_cast<int>(std::size(TAN_1))}, {TAN_2, static_cast<int>(std::size(TAN_2))}},
                                       {{FLUSH_0, static_cast<int>(std::size(FLUSH_0))}, {FLUSH_1, static_cast<int>(std::size(FLUSH_1))}, {FLUSH_2, static_cast<int>(std::size(FLUSH_2))}},
-                                      {{SPOT_0, static_cast<int>(std::size(SPOT_0))}, {SPOT_1, static_cast<int>(std::size(SPOT_1))}, {SPOT_2, static_cast<int>(std::size(SPOT_2))}}};
+                                      {{SPOT_0, static_cast<int>(std::size(SPOT_0))}, {SPOT_1, static_cast<int>(std::size(SPOT_1))}, {SPOT_2, static_cast<int>(std::size(SPOT_2))}},
+                                      {{nullptr, 0}, {AREOLA_1, static_cast<int>(std::size(AREOLA_1))}, {nullptr, 0}},
+                                      {{MARK_0, static_cast<int>(std::size(MARK_0))}, {MARK_1, static_cast<int>(std::size(MARK_1))}, {nullptr, 0}}};
     return ALL[pick][zone];
 }
 // Which of the pickers' lists a layer is in (PICK_TAN...) and for which zone; -1: none, the pickers cannot show it.
@@ -94,8 +103,17 @@ constexpr bool blotch(uint32_t id)
             return true;
     return false;
 }
+// The game has each look of the areolas at four heights, and its nipple pieces fit one of them: that one, for a copy.
+constexpr uint32_t in_place(uint32_t id)
+{
+    for (const auto& m : skin_tables::AREOLA_MOVED)
+        if (m.layer == id)
+            return m.at;
+    return id;
+}
 constexpr int listed(uint32_t id, int* zone = nullptr)
 {
+    id = in_place(id);
     for (int k = 0; k < PICKS; ++k)
         for (int z = 0; z < 3; ++z) {
             const Choice c = choices(k, z);
@@ -112,19 +130,30 @@ static_assert(blotch(0xa7700795) && blotch(0x7c2a96a1) && listed(0xa7700795) < 0
 // Where a choice stands in its list: 1.., 0 for none or for a number that is not the game's.
 int choice_at(int pick, int zone, uint32_t id)
 {
+    id = in_place(id);
     const Choice c = choices(pick, zone);
     const auto* at = id ? std::find(c.ids, c.ids + c.n, id) : c.ids + c.n;
     return at == c.ids + c.n ? 0 : static_cast<int>(at - c.ids) + 1;
 }
+// What a mark looks like; "" for a layer that is none.
+constexpr const char* mark_name(uint32_t id)
+{
+    for (const auto& m : skin_tables::MARK_KIND)
+        if (m.layer == id)
+            return skin_tables::MARK_KINDS[m.kind];
+    return "";
+}
 std::atomic<uint64_t> g_body{0};     // her upper and lower body piece now
 std::atomic<uint32_t> g_head{0};     // ... and her head
 #include "tone.hpp"
+// which of the parts whose veins are layers of ours, -1: none of them
+int vein_part(int what) { return what == VEINS ? (g_chest_kind.load(std::memory_order_relaxed) ? tone::CHEST_MORE - 1 + g_chest_kind.load(std::memory_order_relaxed) : 0) : what == ARM_VEINS ? 1 : what == BELLY_VEINS ? 2 : what == LEG_VEINS ? 3 + g_leg_kind.load(std::memory_order_relaxed) : -1; }
 uint32_t id_of(const Detail& d)
 {
     for (int k = 0; k < PICKS; ++k)
         if (d.what == PICK_WHAT[k])
             return g_pick[k][d.zone].load(std::memory_order_relaxed);
-    return d.what == TONE ? tone::DARK_ID[d.zone] : d.what == WARM ? tone::RED_ID[d.zone] : d.id;
+    return d.what == TONE ? tone::DARK_ID[d.zone] : d.what == WARM ? tone::RED_ID[d.zone] : vein_part(d.what) >= 0 ? tone::vein_id(vein_part(d.what)) : d.id;
 }
 int strength_of(const Detail& d)
 {
@@ -134,7 +163,13 @@ int strength_of(const Detail& d)
         return g_amount[TONE].load(std::memory_order_relaxed) || g_amount[HUE].load(std::memory_order_relaxed) ? 100 : 0;
     if (d.what == COLD || d.what == HUE)
         return 0;
-    return id_of(d) ? std::min(std::abs(g_amount[d.what].load(std::memory_order_relaxed)), 100) : 0;
+    if (!id_of(d))
+        return 0;
+    const int v = std::min(std::abs(g_amount[d.what].load(std::memory_order_relaxed)), 100);
+    for (int k = 0; k < PICKS; ++k)
+        if (d.what == PICK_WHAT[k] && d.zone >= 0 && d.zone < 3)
+            return std::max(1, v * g_share[k][d.zone].load(std::memory_order_relaxed) / 100) * (v > 0);
+    return v;
 }
 std::atomic<uint64_t> g_models[2]{};
 std::atomic<uint32_t> g_on{0}, g_missing{0}, g_crowded{0}, g_unknown{0};  // a bit per DETAILS entry, as last put together
@@ -276,7 +311,8 @@ bool put_in(const List* groups, const List* layers, const List* pcts, uintptr_t 
         ReleaseSRWLockExclusive(&g_hers_mx);
         g_hers_seen.fetch_add(1);
     }
-    if (!any && !g_own[0].load(std::memory_order_relaxed))
+    const bool shifted = std::any_of(out.ids, out.ids + out.n, [](uint32_t h) { return in_place(h) != h; });
+    if (!any && !shifted && !g_own[0].load(std::memory_order_relaxed) && !g_pick[PICK_AREOLA][1].load(std::memory_order_relaxed))
         return false;
     uint32_t theirs = 0;
     for (int i = 0; i < OWN; ++i) {
@@ -298,6 +334,18 @@ bool put_in(const List* groups, const List* layers, const List* pcts, uintptr_t 
     if (std::any_of(DETAILS, DETAILS + N, [&](const Detail& d) { return d.what == TAN && want[&d - DETAILS]; }))  // one tan at a time: the user's
         for (uint32_t i = 0; i < out.n;)
             std::binary_search(std::begin(TANS), std::end(TANS), out.ids[i]) ? drop(i) : void(++i);
+    // one drawing of the areolas at a time, the picker's: some women have one from a piece of theirs and one from the game,
+    // and two of them do not lie on each other
+    const uint32_t before = out.n;
+    for (uint32_t i = 0; shifted && i < out.n;) {  // a copy that misses the nipples (Cleo's own piece has one): the one that fits
+        const uint32_t at = in_place(out.ids[i]);
+        const bool twice = at != out.ids[i] && std::find(out.ids, out.ids + out.n, at) != out.ids + out.n;
+        twice ? drop(i) : void(out.ids[i++] = at);
+    }
+    if (const uint32_t mine = g_pick[PICK_AREOLA][1].load(std::memory_order_relaxed))
+        for (uint32_t i = 0; i < out.n;)
+            choice_at(PICK_AREOLA, 1, out.ids[i]) && (out.ids[i] != mine || !g_amount[AREOLA].load(std::memory_order_relaxed)) ? drop(i) : void(++i);
+    const bool fewer = shifted || out.n != before;
     struct Seen {
         int zone = -1, places = 0;
         bool may_go = false;
@@ -335,6 +383,7 @@ bool put_in(const List* groups, const List* layers, const List* pcts, uintptr_t 
                 weakest = static_cast<int>(k);
         return weakest;
     };
+    int spots[5] = {};  // the places for spots ours take: the ones that come first have them
     // One sort of detail after the other. The colour and the tan go in whole or not at all.
     for (int i = 0, end; i < N; i = end) {
         const What what = DETAILS[i].what;
@@ -361,6 +410,8 @@ bool put_in(const List* groups, const List* layers, const List* pcts, uintptr_t 
                 if (room < x.uses[COLOUR])
                     why = &crowded;
             }
+            else if (spots[d.zone] + x.uses[SPOT] > ROOM[SPOT])
+                why = &crowded;
             if (why)
                 *why |= 1u << k, no |= 1u << k;
         }
@@ -370,7 +421,7 @@ bool put_in(const List* groups, const List* layers, const List* pcts, uintptr_t 
             if ((no >> k & 1) || !want[k])
                 continue;
             const Detail& d = DETAILS[k];
-            on |= 1u << k;
+            on |= 1u << k, spots[d.zone] += l[k - i].uses[SPOT];
             if (auto* at = std::find(out.ids, out.ids + out.n, id[k]); at != out.ids + out.n) {  // the person has it: at the user's strength
                 out.pct[at - out.ids] = static_cast<uint32_t>(want[k]), seen[at - out.ids].may_go = false;
                 continue;
@@ -392,7 +443,7 @@ bool put_in(const List* groups, const List* layers, const List* pcts, uintptr_t 
     }
     g_on.store(on), g_missing.store(missing), g_crowded.store(crowded), g_unknown.store(unknown), g_gave.store(gave), g_theirs.store(theirs);
     g_built.fetch_add(1);
-    return on != 0 || theirs != 0;
+    return on != 0 || theirs != 0 || fewer;
 }
 
 // ---- The two hooks. Their lists live outside this DLL and are used again after 64 more: the game copies them at once.
@@ -483,7 +534,7 @@ void ask_inner(HookRegs* r)
         return;
     uint32_t n = in.count;
     for (const auto& d : DETAILS)
-        if (const uint32_t id = id_of(d); d.what != TONE && d.what != WARM && n < 150 && (zones >> d.zone & 1) && strength_of(d) > 0 && std::find(out.ids, out.ids + n, id) == out.ids + n)
+        if (const uint32_t id = id_of(d); d.what != TONE && d.what != WARM && (vein_part(d.what) < 0 || g_world.layer(id)) && n < 150 && (zones >> d.zone & 1) && strength_of(d) > 0 && std::find(out.ids, out.ids + n, id) == out.ids + n)
             out.ids[n++] = id;
     for (int i = 0; i < OWN && n < 160; ++i) {
         const auto c = own_at(i);
@@ -558,8 +609,6 @@ bool any()
 void changed(double after = 0.6) { g_dirty = true, g_settle = g_now + after, g_note.clear(); }
 void set(int what, int v)
 {
-    if (what == HUE)
-        v = 0;  // a bar up to 0.7.10 ("Pigment mix"): the number it set follows the melanin now (tone::second_of)
     v = std::clamp(v, two_way(what) ? -100 : 0, 100);
     if (g_amount[what].exchange(v) != v)
         changed();
@@ -569,15 +618,34 @@ bool pick(int k, int zone, uint32_t id)
 {
     if (k < 0 || k >= PICKS || zone < 0 || zone > 2 || (id && !choice_at(k, zone, id)))
         return false;
-    if (g_pick[k][zone].exchange(id) != id)
+    if (id = in_place(id); g_pick[k][zone].exchange(id) != id)
         changed();
     return true;
 }
-void pick_step(int k, int zone, int dir)  // round and round, none included
+constexpr const char* LEG_KINDS[tone::LEG_KINDS] = {"Thin", "Bold", "Web", "Branching", "Spider"};
+constexpr const char* CHEST_KINDS[tone::CHEST_KINDS] = {"Drawn", "Fine"};
+void kind_to(std::atomic<int>& at, int n, int of)  // round and round
+{
+    n = (n % of + of) % of;
+    if (at.exchange(n) != n)
+        changed();
+}
+void leg_kind(int n) { kind_to(g_leg_kind, n, tone::LEG_KINDS); }
+void chest_kind(int n) { kind_to(g_chest_kind, n, tone::CHEST_KINDS); }
+void share(int k, int zone, int pct)  // that zone's part of the bar's strength
+{
+    if (k < 0 || k >= PICKS || zone < 0 || zone > 2)
+        return;
+    pct = std::clamp(pct, 1, 100);
+    if (g_share[k][zone].exchange(pct) != pct)
+        changed();
+}
+void pick_step(int k, int zone, int dir)  // round and round, none included; the user's choice has the whole bar
 {
     const Choice c = choices(k, zone);
     const int at = ((choice_at(k, zone, g_pick[k][zone].load()) + dir) % (c.n + 1) + c.n + 1) % (c.n + 1);
     pick(k, zone, at ? c.ids[at - 1] : 0);
+    share(k, zone, 100);
 }
 int tan_set()  // which of TAN_SETS she has on, -1: a mix of the user's own or none
 {
@@ -591,7 +659,7 @@ void tan_shape(int n)  // a set that belongs together; round and round
     n = (n % TAN_SHAPES + TAN_SHAPES) % TAN_SHAPES;
     g_tan.store(n);
     for (int z = 0; z < 3; ++z)
-        pick(PICK_TAN, z, TAN_SETS[n][z]);
+        pick(PICK_TAN, z, TAN_SETS[n][z]), share(PICK_TAN, z, 100);
 }
 void body(uint32_t head, uint32_t upper, uint32_t lower) { g_head.store(head), g_body.store(uint64_t(upper) << 32 | lower); }
 // The complexion of a model as the game last put it together: flushes and tans only, never a mark, a drawing or a texture.
@@ -681,10 +749,12 @@ bool tick()
         g_note = any() ? g_failed : "";
         return g_dirty = false;
     }
-    if (const float t = tone::melanin_of(g_amount[TONE].load()), b = tone::blood_of(g_amount[WARM].load()), c = tone::cold_of(g_amount[COLD].load()), h = tone::second_of(t);
+    if (const float t = tone::melanin_of(g_amount[TONE].load()), b = tone::blood_of(g_amount[WARM].load()), c = tone::cold_of(g_amount[COLD].load()), h = tone::second_of(t, g_amount[HUE].load());
         t != tone::g_melanin.load() || b != tone::g_blood.load() || c != tone::g_cold.load() || h != tone::g_blend.load())
         tone::values(t, b, c, h);
-    if ((g_amount[TONE].load() || g_amount[WARM].load() || g_amount[COLD].load() || g_amount[HUE].load()) && tone::keep())  // just made known: her skin is put together anew
+    if (const int blue = g_amount[BLUE_VEINS].load(); blue != tone::g_blue.load())
+        tone::blue_all(blue);
+    if ((g_amount[TONE].load() || g_amount[WARM].load() || g_amount[COLD].load() || g_amount[HUE].load() || g_amount[VEINS].load() || g_amount[ARM_VEINS].load() || g_amount[BELLY_VEINS].load() || g_amount[LEG_VEINS].load()) && tone::keep())  // just made known: her skin is put together anew
         g_dirty = true, g_settle = std::max(g_settle, g_now + 0.1);
     const uint32_t built = g_built.load();
     if ((any() || g_own[0].load()) && built != g_told) {
@@ -704,23 +774,25 @@ bool tick()
         if (unknown)
             s = names(unknown) + (tone::g_failed.empty() ? ": not ready yet." : ": " + tone::g_failed);
         else if (crowded)
-            s = names(crowded) + ": no room left on this person's skin.";
+            s = names(crowded) + ": no room left on her skin with the others on.";
         else if (missing)
             s = names(missing) + ": waiting for the textures.";
         else if (g_gave.load())
             s = "The person's own redness gives way: only 3 colours fit.";
         g_note = s;
-        static std::array<uint32_t, 21> before{0xffffffffu};
-        std::array<uint32_t, 21> now{on, missing, crowded, unknown, static_cast<uint32_t>(g_amount[TONE].load()), static_cast<uint32_t>(g_amount[WARM].load()), static_cast<uint32_t>(g_amount[TAN].load()),
+        static std::array<uint32_t, 31> before{0xffffffffu};
+        std::array<uint32_t, 31> now{on, missing, crowded, unknown, static_cast<uint32_t>(g_amount[TONE].load()), static_cast<uint32_t>(g_amount[WARM].load()), static_cast<uint32_t>(g_amount[TAN].load()),
                                      static_cast<uint32_t>(g_amount[FLUSH].load()), static_cast<uint32_t>(g_amount[SPOTS].load()), g_theirs.load(), g_gave.load()};
-        now[20] = static_cast<uint32_t>(g_amount[COLD].load()) << 16 | static_cast<uint32_t>(g_amount[HUE].load() + 100);
+        now[30] = static_cast<uint32_t>(g_chest_kind.load() << 16 | g_amount[BLUE_VEINS].load() << 8 | g_leg_kind.load());
+        now[29] = static_cast<uint32_t>(g_amount[ARM_VEINS].load() << 16 | g_amount[BELLY_VEINS].load() << 8 | g_amount[LEG_VEINS].load());
+        now[28] = static_cast<uint32_t>(g_amount[AREOLA].load()), now[27] = static_cast<uint32_t>(g_amount[MARKS].load()), now[26] = static_cast<uint32_t>(g_amount[VEINS].load()) << 24 | static_cast<uint32_t>(g_amount[COLD].load()) << 16 | static_cast<uint32_t>(g_amount[HUE].load() + 100);
         for (int k = 0; k < PICKS; ++k)
             for (int z = 0; z < 3; ++z)
                 now[11 + k * 3 + z] = g_pick[k][z].load();
         if (now != before) {
             before = now;
-            logf("skin: cold %d, pigment mix %d, darker %+d, redness %+d, tan %d (%08x %08x %08x), flush %d (%08x %08x %08x), freckles %d (%08x %08x %08x), %u of the person's own put in, %u gave way: on %05x, textures missing %05x, no room %05x, unknown %05x (asked %u, built %u, lists full %u, faults %u)",
-                 g_amount[COLD].load(), g_amount[HUE].load(), g_amount[TONE].load(), g_amount[WARM].load(), g_amount[TAN].load(), now[11], now[12], now[13], g_amount[FLUSH].load(), now[14], now[15], now[16], g_amount[SPOTS].load(), now[17], now[18], now[19],
+            logf("skin: areolas %d (%08x), marks %d (%08x %08x %08x), veins %d of kind %d (arms %d, belly %d, legs %d of kind %d, blue %d), cold %d, pigment mix %d, darker %+d, redness %+d, tan %d (%08x %08x %08x), flush %d (%08x %08x %08x), freckles %d (%08x %08x %08x), %u of the person's own put in, %u gave way: on %05x, textures missing %05x, no room %05x, unknown %05x (asked %u, built %u, lists full %u, faults %u)",
+                 g_amount[AREOLA].load(), now[21], g_amount[MARKS].load(), now[23], now[24], now[25], g_amount[VEINS].load(), g_chest_kind.load() + 1, g_amount[ARM_VEINS].load(), g_amount[BELLY_VEINS].load(), g_amount[LEG_VEINS].load(), g_leg_kind.load() + 1, g_amount[BLUE_VEINS].load(), g_amount[COLD].load(), g_amount[HUE].load(), g_amount[TONE].load(), g_amount[WARM].load(), g_amount[TAN].load(), now[11], now[12], now[13], g_amount[FLUSH].load(), now[14], now[15], now[16], g_amount[SPOTS].load(), now[17], now[18], now[19],
                  now[9], now[10], on, missing, crowded, unknown, g_asked.load(), built, g_full.load(), g_faults.load());
         }
     }

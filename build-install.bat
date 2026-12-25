@@ -94,17 +94,20 @@ if not exist "%HERE%\release\my-builds\" mkdir "%HERE%\release\my-builds"
 move /y "%PLUGINS%\modelswap.asi" "%HERE%\release\my-builds\modelswap-%STAMP%.asi" >nul
 echo     moved the old modelswap.asi to release\my-builds (soulswapper.asi replaces it)
 :old_gone
-if exist "%PLUGINS%\soulswapper\" goto ok
+if exist "%PLUGINS%\soulswapper\" goto women
 if not exist "%PLUGINS%\modelswap\" goto first
 ren "%PLUGINS%\modelswap" soulswapper
 echo     your data folder is now %PLUGINS%\soulswapper
-goto ok
+goto women
 :first
-rem a first install: the women, bikinis and eye colours that come with the mod. Data that is already there is never touched.
-if exist "%PLUGINS%\soulswapper\" goto ok
+rem a first install: the women and eye colours that come with the mod. Data that is already there is never touched.
+if exist "%PLUGINS%\soulswapper\" goto women
 xcopy /e /i /q /y "%HERE%\defaults" "%PLUGINS%\soulswapper" >nul
 if errorlevel 1 (echo     NOTE: the defaults could not be copied to %PLUGINS%\soulswapper. Copy the defaults folder there by hand.) else echo     first install: defaults copied to %PLUGINS%\soulswapper
 goto ok
+:women
+rem an update: only the women that come with the mod, in their own folder. The user's women are in people\ and are not touched.
+xcopy /i /q /y "%HERE%\defaults\default_people" "%PLUGINS%\soulswapper\default_people" >nul
 
 :ok
 set "RESULT=0"

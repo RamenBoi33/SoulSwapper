@@ -17,6 +17,9 @@ void say(const std::string& s, double seconds = 6)
     logf("menu: %s", s.c_str());
 }
 fs::path people_dir() { return g_dir / L"people"; }
+// The women that come with the mod. Only read, never written: an update may replace the folder. The user's folder goes first:
+// a file of the same name there, or in its "removed", stands in for the one here.
+fs::path shipped_dir() { return g_dir / L"default_people"; }
 people::Person* person(const std::string& file)
 {
     for (auto& p : g_people)
@@ -38,31 +41,17 @@ bool write_file(const fs::path& to, const std::function<void(std::ostream&)>& bo
     }
     return MoveFileExW(tmp.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
 }
-bool save_person(const people::Person& p)
+bool save_person(people::Person& p)  // the user did something to her: she is the user's from now on
 {
     if (write_file(people_dir() / (p.file + ".txt"), [&](std::ostream& f) { people::write(f, p); }))
-        return true;
+        return p.shipped = false, true;
     say("Could not write " + p.name + "'s file.");
     return false;
 }
-// ---- The bikini outfits the user saved (bikinis.txt). The first is the black one and is not in the file.
-void suit_use(int at)
+void keep_learned(people::Person& p)  // what the mod read about her by itself: no reason for a file of the user's
 {
-    g_suit_at = std::clamp(at, 0, static_cast<int>(g_suits.size()) - 1);
-    g_suit = g_suits[g_suit_at].suit, g_suit_with = g_suits[g_suit_at].with;
-}
-void suits_write()
-{
-    write_file(g_dir / L"bikinis.txt", [](std::ostream& f) {
-        char b[40];
-        f << "# The outfits \"Show her in a bikini\" can put on her: a name, what covers her (suit) and what goes with it (with).\n";
-        for (size_t k = 1; k < g_suits.size(); ++k) {
-            f << "bikini " << g_suits[k].name << "\n";
-            for (const Row* r : {&g_suits[k].suit, &g_suits[k].with})
-                for (const auto& i : *r)
-                    snprintf(b, sizeof b, "%s %08x:%08x\n", r == &g_suits[k].suit ? "suit" : "with", i.h, i.v), f << b;
-        }
-    });
+    if (!p.shipped)
+        save_person(p);
 }
 // ---- The eye colours the user saved and named (eyes.txt)
 struct EyeColour {
@@ -90,38 +79,6 @@ void eyes_read()
                 if (const std::string n = people::clean_name(l.substr(11)); !n.empty())
                     g_eye_colours.push_back({n, static_cast<int>(h & 0xffffff)});
 }
-void suits_read()
-{
-    g_suits.assign(1, Suit{"The black bikini", BLACK_BIKINI, {}});
-    std::string l;
-    if (std::ifstream f(g_dir / L"bikinis.txt"); f)
-        while (std::getline(f, l) && g_suits.size() < 40) {
-            Item i;
-            if (l.rfind("bikini ", 0) == 0)
-                g_suits.push_back({people::clean_name(l.substr(7)), {}, {}});
-            else if (g_suits.size() > 1 && sscanf(l.c_str(), "suit %x:%x", &i.h, &i.v) == 2 && g_suits.back().suit.size() < 20)
-                g_suits.back().suit.push_back(i);
-            else if (g_suits.size() > 1 && sscanf(l.c_str(), "with %x:%x", &i.h, &i.v) == 2 && g_suits.back().with.size() < 20)
-                g_suits.back().with.push_back(i);
-        }
-    std::erase_if(g_suits, [](const Suit& s) { return s.name.empty(); });
-    if (g_suits.empty() || g_suits[0].suit != BLACK_BIKINI)
-        g_suits.insert(g_suits.begin(), Suit{"The black bikini", BLACK_BIKINI, {}});
-}
-int suit_named(const std::string& name)
-{
-    for (size_t k = 0; k < g_suits.size(); ++k)
-        if (g_suits[k].name == name)
-            return static_cast<int>(k);
-    return -1;
-}
-std::string suit_new_name()
-{
-    for (int n = 1;; ++n)
-        if (const std::string s = "Bikini " + std::to_string(n); suit_named(s) < 0)
-            return s;
-}
-
 // ---- What she is set to: active.txt holds it between sessions, a saved character holds a copy of it
 std::map<uint32_t, float> g_sliders;  // the user's body sliders: over whoever's proportions are on. One set, not one per person.
 struct CopyWhat {  // of 0.6.0 and 0.6.1: one set of switches for everybody. Only read, to carry old files over.
@@ -137,38 +94,110 @@ void settings_out(std::ostream& f)
     for (int k = 0; k < skin::PICKS; ++k)
         for (int z = 0; z < 3; ++z)
             snprintf(b, sizeof b, "pick %d %d %08x\n", k, z, skin::g_pick[k][z].load()), f << b;
-    f << "bikini " << (g_bikini_on ? 1 : 0) << "\nsuitname " << g_suits[g_suit_at].name << "\n";
+    for (int k = 0; k < skin::PICKS; ++k)
+        for (int z = 0; z < 3; ++z)
+            if (const int s = skin::g_share[k][z].load(); s != 100 && skin::g_pick[k][z].load())
+                snprintf(b, sizeof b, "share %d %d %d\n", k, z, s), f << b;
+    f << "veinbars " << skin::g_amount[skin::VEINS] << " " << skin::g_amount[skin::ARM_VEINS] << " " << skin::g_amount[skin::BELLY_VEINS] << " " << skin::g_amount[skin::LEG_VEINS] << " " << skin::g_chest_kind << "\nveinlook " << skin::g_amount[skin::BLUE_VEINS] << " " << skin::g_leg_kind << "\n";
+    f << "areola " << skin::g_amount[skin::AREOLA] << "\nconditions " << skin::g_amount[skin::MARKS] << "\n";
+    for (const auto& i : g_kept)
+        snprintf(b, sizeof b, "keep %08x:%08x %08x\n", i.h, i.v, i.place), f << b;
     for (int i = 0; i < jiggle::N; ++i)
         f << "jiggle " << i << " " << jiggle::g_amount[i].load() << "\n";
     for (const auto& [id, v] : g_sliders)
         snprintf(b, sizeof b, "slider %08x %.4f\n", id, v), f << b;
+}
+// One more layer kept on every body; one a place, the newest.
+void keep_piece(const people::Piece& i)
+{
+    if (!i.h || !i.place || rule::tattoo_place(i.place) || rule::in(tables::CHILD, i.h) || rule::clothing(i.h))
+        return;
+    std::erase_if(g_kept, [&](const auto& k) { return k.h == i.h || k.place == i.place; });
+    if (g_kept.size() < 40)
+        g_kept.push_back(i);
+}
+// The veins' line of a file: chest, arms, belly, legs and the kind on the chest, -1 what it does not say. Files till 0.9.12 have
+// other lines, their bars went five times as far, and the chest had three more kinds in between.
+constexpr int VEIN_BARS[4] = {skin::VEINS, skin::ARM_VEINS, skin::BELLY_VEINS, skin::LEG_VEINS};
+bool veins_of(const std::string& l, int (&o)[5])
+{
+    std::fill(o, o + 5, -1);
+    int k[5] = {};
+    if (sscanf(l.c_str(), "veinbars %d %d %d %d %d", &k[0], &k[1], &k[2], &k[3], &k[4]) == 5) {
+        for (int i = 0; i < 4; ++i)
+            o[i] = std::clamp(k[i], 0, 100);
+        o[4] = std::clamp(k[4], 0, skin::tone::CHEST_KINDS - 1);
+    } else if (sscanf(l.c_str(), "veinparts %d %d %d", &k[0], &k[1], &k[2]) == 3) {
+        for (int i = 0; i < 3; ++i)
+            o[i + 1] = skin::tone::veins_now(k[i]);
+    } else if (sscanf(l.c_str(), "veinchest %d", &k[0]) == 1)
+        o[4] = k[0] == 4;
+    else if (sscanf(l.c_str(), "veins %d", &k[0]) == 1)
+        o[0] = skin::tone::veins_now(k[0]);
+    else
+        return false;
+    return true;
 }
 // Everything of it back to nothing (who she looks like is the caller's).
 void settings_clear()
 {
     for (int k = 0; k < skin::PICKS; ++k)
         for (int z = 0; z < 3; ++z)
-            skin::pick(k, z, 0);
+            skin::pick(k, z, 0), skin::share(k, z, 100);
     for (int w = 0; w < skin::COUNT; ++w)
         skin::set(w, 0);
-    skin::tan_shape(0);
+    skin::tan_shape(0), skin::leg_kind(0), skin::chest_kind(0);
     for (int i = 0; i < jiggle::N; ++i)
         jiggle::set(i, jiggle::DEF[i]);
-    g_sliders.clear(), g_old = {}, g_marks_of.clear(), g_tints_of.clear();
+    g_sliders.clear(), g_old = {}, g_marks_of.clear(), g_tints_of.clear(), g_kept.clear();
+}
+// Till 0.9.7 the areolas and the marks were in the list of freckles, under one bar: a file of then has its choice there.
+// The list it is in now, or -1: it is where it was.
+int moved_to(int pick, int zone, uint32_t id)
+{
+    if (pick == skin::PICK_SPOTS && zone >= 0 && zone < 3)
+        for (const int k : {skin::PICK_AREOLA, skin::PICK_MARK})
+            if (skin::choice_at(k, zone, id))
+                return k;
+    return -1;
+}
+// ... and whose a zone's share of the strength is: the one that was moved, if there is one
+template <class P>
+int share_of(const P& pick, int k, int zone)
+{
+    if (k == skin::PICK_SPOTS && zone >= 0 && zone < 3 && !pick[k][zone])
+        for (const int n : {skin::PICK_AREOLA, skin::PICK_MARK})
+            if (pick[n][zone])
+                return n;
+    return k;
 }
 // One line of it; look and shape are the caller's. False: not one of these.
 bool settings_in(const std::string& l)
 {
-    unsigned h = 0;
+    unsigned h = 0, v = 0, at = 0;
     int k[4] = {};
     float x = 0;
-    if (l.rfind("eyes ", 0) == 0)
+    if (sscanf(l.c_str(), "keep %x:%x %x", &h, &v, &at) == 3)
+        keep_piece({h, v, at});
+    else if (l.rfind("eyes ", 0) == 0)
         iris::wish(sscanf(l.c_str(), "eyes %6x", &h) == 1 && l.find("none") == std::string::npos ? static_cast<int>(h & 0xffffff) : -1);
-    else if (sscanf(l.c_str(), "bikini %d", &k[0]) == 1)
-        g_bikini_on = k[0] == 1;
-    else if (l.rfind("suitname ", 0) == 0) {
-        if (const int at = suit_named(people::clean_name(l.substr(9))); at >= 0)
-            suit_use(at);
+    else if (int bars[5]; veins_of(l, bars)) {
+        for (int i = 0; i < 4; ++i)
+            if (bars[i] >= 0)
+                skin::set(VEIN_BARS[i], bars[i]);
+        if (bars[4] >= 0)
+            skin::chest_kind(bars[4]);
+    }
+    else if (sscanf(l.c_str(), "veinlook %d %d", &k[0], &k[1]) == 2)
+        skin::set(skin::BLUE_VEINS, k[0]), skin::leg_kind(k[1]);
+    else if (sscanf(l.c_str(), "areola %d", &k[0]) == 1)
+        skin::set(skin::AREOLA, k[0]);
+    else if (sscanf(l.c_str(), "conditions %d", &k[0]) == 1)
+        skin::set(skin::MARKS, skin::g_pick[skin::PICK_MARK][0] || skin::g_pick[skin::PICK_MARK][1] ? k[0] : 0);  // (the picks come first in a file; 0.9.8 had marks that are gone)
+    else if (l.rfind("nude ", 0) == 0) {
+        // a way to look at her, no part of a character (till 0.9.6 it was: every one saved in the nude view undressed her)
+    } else if (l.rfind("bikini ", 0) == 0 || l.rfind("suitname ", 0) == 0) {
+        // of before 0.8.4, when a bikini went on in the menu: read and forgotten
     } else if (sscanf(l.c_str(), "colour %d %d", &k[0], &k[1]) == 2)
         skin::set(skin::TONE, k[0]), skin::set(skin::WARM, k[1]);
     else if (sscanf(l.c_str(), "tone %d %d", &k[0], &k[1]) == 2)  // of 0.5.0: its first number was the one that turned her blue
@@ -187,8 +216,14 @@ bool settings_in(const std::string& l)
         skin::set(skin::HUE, k[0]);
     else if (sscanf(l.c_str(), "layers %d %d", &k[0], &k[1]) == 2)
         skin::set(skin::FLUSH, k[0]), skin::set(skin::SPOTS, k[1]);
-    else if (sscanf(l.c_str(), "pick %d %d %x", &k[0], &k[1], &h) == 3)
-        skin::pick(k[0], k[1], h);
+    else if (sscanf(l.c_str(), "pick %d %d %x", &k[0], &k[1], &h) == 3) {
+        if (const int to = moved_to(k[0], k[1], h); to >= 0)
+            skin::pick(to, k[1], h), skin::set(skin::PICK_WHAT[to], skin::g_amount[skin::SPOTS]);
+        else
+            skin::pick(k[0], k[1], h);
+    }
+    else if (sscanf(l.c_str(), "share %d %d %d", &k[0], &k[1], &k[2]) == 3)
+        skin::share(share_of(skin::g_pick, k[0], k[1]), k[1], k[2]);
     else if (sscanf(l.c_str(), "tanshape %d", &k[0]) == 1)  // of 0.4.0
         skin::tan_shape(k[0] - 1);
     else if (sscanf(l.c_str(), "skin %d %d %d", &k[0], &k[1], &k[2]) == 3)
@@ -201,14 +236,34 @@ bool settings_in(const std::string& l)
     return true;
 }
 std::string g_character;  // the saved character she was last made from, or saved as
+std::string active_text()
+{
+    std::ostringstream f;
+    if (!g_character.empty())
+        f << "character " << g_character << "\n";
+    f << "# Who Lucia looks like, whose proportions she has, her eye colour (none: the person's own), stretch marks, cellulite and\n# tan lines (0 to 100), skin colour and redness (-100 to 100), sunburn and freckles, the skin layers chosen\n";
+    settings_out(f);
+    return f.str();
+}
+// Undo: what active.txt held before each change, the newest last. A change within a second of the one before (a slider
+// being dragged, a bar held) belongs to it. Kept for this session only.
+std::vector<std::string> g_undo;
+std::string g_said;  // active.txt as last written; empty: not yet known
+double g_said_at = -1e9;
+bool g_undoing = false;
+constexpr size_t UNDO_STEPS = 30;
 void save_active()
 {
-    write_file(people_dir() / L"active.txt", [](std::ostream& f) {
-        if (!g_character.empty())
-            f << "character " << g_character << "\n";
-        f << "# Who Lucia looks like, whose proportions she has, her eye colour (none: the person's own), stretch marks, cellulite and\n# tan lines (0 to 100), skin colour and redness (-100 to 100), sunburn and freckles, the skin layers chosen, the bikini\n";
-        settings_out(f);
-    });
+    const std::string text = active_text();
+    if (!g_undoing && !g_said.empty() && text != g_said && g_now - g_said_at > 1.0) {
+        g_undo.push_back(g_said);
+        if (g_undo.size() > UNDO_STEPS)
+            g_undo.erase(g_undo.begin());
+    }
+    if (text != g_said)
+        g_said_at = g_now;
+    g_said = text;
+    write_file(people_dir() / L"active.txt", [&](std::ostream& f) { f << text << "nude " << (g_nude_on ? 1 : 0) << "\n"; });  // (the nude view is no step of undo)
 }
 // What is written on her: the person's proportions with the user's sliders over them. A control that is no longer in either
 // goes back to what the game had there.
@@ -231,9 +286,57 @@ void set_shape()
             g_back_to.insert(id);
     for (const auto& [id, v] : shape)
         g_back_to.erase(id);
+    if (shape != g_shape)
+        logf("shape: %zu controls from %s, %zu of them the user's; %zu go back to the game's", shape.size(), g_shape_of.c_str(), g_mine.size(), g_back_to.size());
     g_shape = shape;
     for (auto& x : g_peds)
         x.fights.clear(), x.let_go.clear(), x.shape_at = 0;
+}
+// The game's group of each of her pieces, read while she is in memory: it names her other layers. True: something new.
+bool learn_groups(people::Person& p)
+{
+    bool news = false;
+    for (const auto& i : p.items) {
+        if (!p.groups.count(i.h))
+            if (const uint32_t g = g_base ? iris::group_of(i.h) : 0)
+                p.groups[i.h] = g, news = true;
+        if (people::group(p, i.h) == people::GROUP_SKIN && !people::drawn(p, i.h))
+            if (const uint32_t l = g_base ? iris::layer_of(i.h) : 0)
+                p.drawn[i.h] = l, news = true;
+    }
+    return news;
+}
+// What is kept on every body changed: what is no longer kept comes off, the rest goes on, over the same donor.
+void write_worn()
+{
+    write_file(people_dir() / L"worn.txt", [](std::ostream& f) {
+        f << "# Every body piece the mod ever put on Lucia: taken off again when she looks like somebody else.\n";
+        char b[16];
+        for (const uint32_t h : g_worn_ever)
+            snprintf(b, sizeof b, "%08x\n", h), f << b;
+    });
+}
+void kept_off()  // after g_donor or g_kept changed
+{
+    const size_t before = g_worn_ever.size();
+    for (const auto& k : g_kept)
+        g_worn_ever.insert(k.h);
+    people::take_off_others(g_donor, g_worn_ever, g_salon.off);
+    for (const auto& k : g_kept)
+        g_donor.off.erase(k.h);
+    if (g_worn_ever.size() != before)
+        write_worn();
+}
+void kept_changed()
+{
+    kept_off();
+    for (auto& [id, o] : g_outs)
+        out_stale(id);
+    for (auto& p : g_peds)
+        p.on = p.pend = -1, p.tries = 0, p.tried.clear();
+    g_refused.clear();
+    ++g_rev;
+    g_look_now.store(true);
 }
 // Another donor from here on. What was made of the old one is never handed out again, and her pieces come off with the next look.
 void use_donor(rule::Donor d, uint32_t kit)
@@ -246,16 +349,12 @@ void use_donor(rule::Donor d, uint32_t kit)
     if (!plain)
         for (const auto& i : d.core)
             g_worn_ever.insert(i.h);
-    people::take_off_others(d, g_worn_ever, g_salon.off);
+    const size_t with_hers = g_worn_ever.size();
     g_donor = d, g_kit = kit, g_plain = plain;
+    kept_off();
     skin::body(d.head, d.upper, d.lower);
-    if (g_worn_ever.size() != before)
-        write_file(people_dir() / L"worn.txt", [](std::ostream& f) {
-            f << "# Every body piece the mod ever put on Lucia: taken off again when she looks like somebody else.\n";
-            char b[16];
-            for (const uint32_t h : g_worn_ever)
-                snprintf(b, sizeof b, "%08x\n", h), f << b;
-        });
+    if (with_hers != before)
+        write_worn();
     g_learner.forget();
     g_refused.clear();
     for (auto& p : g_peds)
@@ -278,20 +377,24 @@ rule::Donor donor_of(const people::Person& p, std::string* no = nullptr)
 // its switch.
 // A woman's tans, flushes and freckles into the menu's pickers, where they can be turned down or swapped: from what the
 // game was seen to put on her, and from the pieces of hers that carry such a layer. A sort she has none of is turned off.
-void bring_skin(const people::Person& p, bool marks, bool tints, bool only_hers = false)
+struct Got {
+    uint32_t id[3] = {};
+    int at[3] = {};  // each zone's strength
+    int pct = 0;     // the strongest: the bar
+    int share(int z) const { return id[z] ? (at[z] * 100 + pct / 2) / pct : 100; }
+};
+std::array<Got, skin::PICKS> skin_of(const people::Person& p)
 {
-    struct Got {
-        uint32_t id[3] = {};
-        int pct = 0;
-    } got[skin::PICKS];
+    std::array<Got, skin::PICKS> got{};
     const auto take = [&](uint32_t id, int pct) {
         int zone = 0;
         const int k = skin::listed(id, &zone);
         if (k < 0)
             return;
+        pct = std::clamp(pct, 1, 100);
         if (!got[k].id[zone])
-            got[k].id[zone] = id;
-        got[k].pct = std::max(got[k].pct, std::clamp(pct, 1, 100));
+            got[k].id[zone] = skin::in_place(id), got[k].at[zone] = pct;
+        got[k].pct = std::max(got[k].pct, pct);
     };
     if (!p.plain) {
         for (const auto& t : p.skin)
@@ -300,12 +403,17 @@ void bring_skin(const people::Person& p, bool marks, bool tints, bool only_hers 
             if (const uint32_t l = skin_tables::carried_by(i.h))
                 take(l, 100);
     }
+    return got;
+}
+void bring_skin(const people::Person& p, bool marks, bool tints, bool only_hers = false)
+{
+    const auto got = skin_of(p);
     for (int k = 0; k < skin::PICKS; ++k) {
-        if (!(k == skin::PICK_SPOTS ? marks : tints))
+        if (!(skin::of_marks(k) ? marks : tints))
             continue;
-        if (got[k].pct)
+        if (got[k].pct || !only_hers)  // hers, or none: the last woman's do not stay in the pickers
             for (int z = 0; z < 3; ++z)
-                skin::pick(k, z, got[k].id[z]);
+                skin::pick(k, z, got[k].id[z]), skin::share(k, z, got[k].share(z));
         if (got[k].pct || !only_hers)
             skin::set(skin::PICK_WHAT[k], got[k].pct);
     }
@@ -347,7 +455,7 @@ void complexion_tick()
         p.seen = true, p.skin.clear();
         for (const auto& c : v)
             p.skin.push_back({c.id, c.zone, c.pct});
-        save_person(p);
+        keep_learned(p);
         logf("people: %s's skin as the game made it (* goes on Lucia):%s", p.file.c_str(), all.c_str());
         if (p.file == g_look) {
             wear_skin();
@@ -379,6 +487,101 @@ void characters_read()
     }
     std::sort(g_characters.begin(), g_characters.end(), [](const auto& a, const auto& b) { return a.name < b.name; });
 }
+Character* character(const std::string& file);
+// What "reset" goes back to on the Skin tab: the skin of the saved character she is, else that of the women whose freckles
+// and tan she has. Nothing of it is 0 only because it is a reset.
+struct SkinOwn {
+    int amount[skin::COUNT] = {};
+    int legs = 0, chest = 0;  // the drawings of their veins
+    uint32_t pick[skin::PICKS][3] = {};
+    int share[skin::PICKS][3] = {{100, 100, 100}, {100, 100, 100}, {100, 100, 100}, {100, 100, 100}, {100, 100, 100}};
+};
+std::string g_char_text, g_char_text_of;  // the character's file, read once; emptied when one is written
+SkinOwn skin_own()
+{
+    SkinOwn o;
+    if (g_char_text_of != g_character || g_character.empty()) {
+        g_char_text.clear(), g_char_text_of = g_character;
+        if (std::ifstream f(characters_dir() / (g_character + ".txt")); !g_character.empty() && f)
+            g_char_text.assign(std::istreambuf_iterator<char>(f), {});
+    }
+    std::string l, look, marks = "?", tints = "?";
+    for (std::istringstream f(g_char_text); std::getline(f, l);) {
+        char w[80] = {};
+        int k[3] = {};
+        unsigned h = 0;
+        const auto is = [&](const char* form, int n) { return sscanf(l.c_str(), form, &k[0], &k[1], &k[2]) == n; };
+        const auto put = [&](int what, int v) { o.amount[what] = std::clamp(v, skin::two_way(what) ? -100 : 0, 100); };
+        if (sscanf(l.c_str(), "look %79s", w) == 1)
+            look = w;
+        else if (sscanf(l.c_str(), "marksof %79s", w) == 1)
+            marks = strcmp(w, "none") ? w : "";
+        else if (sscanf(l.c_str(), "tintsof %79s", w) == 1)
+            tints = strcmp(w, "none") ? w : "";
+        else if (is("skin %d %d %d", 3))
+            put(0, k[0]), put(1, k[1]), put(2, k[2]);
+        else if (is("colour %d %d", 2))
+            put(skin::TONE, k[0]), put(skin::WARM, k[1]);
+        else if (is("layers %d %d", 2))
+            put(skin::FLUSH, k[0]), put(skin::SPOTS, k[1]);
+        else if (is("cold %d", 1))
+            put(skin::COLD, k[0]);
+        else if (is("hue %d", 1))
+            put(skin::HUE, k[0]);
+        else if (int bars[5]; veins_of(l, bars)) {
+            for (int i = 0; i < 4; ++i)
+                if (bars[i] >= 0)
+                    put(VEIN_BARS[i], bars[i]);
+            if (bars[4] >= 0)
+                o.chest = bars[4];
+        }
+        else if (is("veinlook %d %d", 2))
+            put(skin::BLUE_VEINS, k[0]), o.legs = std::clamp(k[1], 0, skin::tone::LEG_KINDS - 1);
+        else if (is("areola %d", 1))
+            put(skin::AREOLA, k[0]);
+        else if (is("conditions %d", 1))
+            put(skin::MARKS, o.pick[skin::PICK_MARK][0] || o.pick[skin::PICK_MARK][1] ? k[0] : 0);
+        else if (int to = -1; sscanf(l.c_str(), "pick %d %d %x", &k[0], &k[1], &h) == 3 && (to = moved_to(k[0], k[1], h)) >= 0)
+            o.pick[to][k[1]] = skin::in_place(h), o.amount[skin::PICK_WHAT[to]] = o.amount[skin::SPOTS];
+        else if (sscanf(l.c_str(), "pick %d %d %x", &k[0], &k[1], &h) == 3 && k[0] >= 0 && k[0] < skin::PICKS && k[1] >= 0 && k[1] < 3)
+            o.pick[k[0]][k[1]] = skin::choice_at(k[0], k[1], h) ? skin::in_place(h) : 0;
+        else if (is("share %d %d %d", 3) && k[0] >= 0 && k[0] < skin::PICKS && k[1] >= 0 && k[1] < 3)
+            o.share[share_of(o.pick, k[0], k[1])][k[1]] = std::clamp(k[2], 1, 100);
+    }
+    if (look == g_look && marks == g_marks_of && tints == g_tints_of)
+        return o;
+    o = {};  // no character, or another woman was put on since
+    for (int k = 0; k < skin::PICKS; ++k)
+        if (const people::Person* p = person(skin::of_marks(k) ? g_marks_of : g_tints_of)) {
+            const Got got = skin_of(*p)[k];
+            o.amount[skin::PICK_WHAT[k]] = got.pct;
+            for (int z = 0; z < 3; ++z)
+                o.pick[k][z] = got.id[z], o.share[k][z] = got.share(z);
+        }
+    return o;
+}
+bool skin_is(const SkinOwn& o)  // nothing changed since
+{
+    for (int w = 0; w < skin::COUNT; ++w)
+        if (skin::g_amount[w] != o.amount[w])
+            return false;
+    if ((o.amount[skin::LEG_VEINS] && skin::g_leg_kind != o.legs) || (o.amount[skin::VEINS] && skin::g_chest_kind != o.chest))
+        return false;
+    for (int k = 0; k < skin::PICKS; ++k)
+        for (int z = 0; z < 3; ++z)
+            if (o.amount[skin::PICK_WHAT[k]] && (skin::g_pick[k][z] != o.pick[k][z] || skin::g_share[k][z] != o.share[k][z]))
+                return false;
+    return true;
+}
+void skin_back(const SkinOwn& o)
+{
+    for (int w = 0; w < skin::COUNT; ++w)
+        skin::set(w, o.amount[w]);
+    skin::leg_kind(o.legs), skin::chest_kind(o.chest);
+    for (int k = 0; k < skin::PICKS; ++k)
+        for (int z = 0; z < 3; ++z)
+            skin::pick(k, z, o.pick[k][z]), skin::share(k, z, o.share[k][z]);
+}
 Character* character(const std::string& file)
 {
     for (auto& c : g_characters)
@@ -407,7 +610,7 @@ std::string character_save(const std::string& name, std::string file = "")
                 break;
     }
     const bool ok = write_file(characters_dir() / (file + ".txt"), [&](std::ostream& f) {
-        f << "# A saved character: who Lucia looks like and everything set on her (sliders, skin, eyes, bounce, bikini).\n"
+        f << "# A saved character: who Lucia looks like and everything set on her (sliders, skin, eyes, bounce).\n"
              "# A woman it names who was removed from the bucket is brought back from people\\removed when it is used.\nname "
           << name << "\n";
         settings_out(f);
@@ -418,7 +621,7 @@ std::string character_save(const std::string& name, std::string file = "")
         c->name = name;
     else
         g_characters.push_back({file, name});
-    g_character = file;
+    g_character = file, g_char_text_of.clear();
     std::sort(g_characters.begin(), g_characters.end(), [](const auto& a, const auto& b) { return a.name < b.name; });
     return file;
 }
@@ -456,24 +659,30 @@ void read_people()  // at the start, after donor.txt and body.txt
         g_lucia_own.core.push_back({h, 0x44e21c90});
     g_lucia_own.model = 1, g_lucia_own.head = PLAIN_HEAD, g_lucia_own.upper = 0x492eee75, g_lucia_own.lower = 0x07d27af3, g_lucia_own.face = iris::LUCIA_EYE;
     g_lucia_own.under.insert(0x776b20b8);
+    g_lucia_own.bare = {anatomy::LUCIA_NIPPLES, 0};  // her own, when she is bare (check() is not run on her)
     people::Person lucia;
     if (std::ifstream f(people_dir() / L"lucia.txt"); f)
         lucia = people::read(f);
     lucia.file = "lucia", lucia.name = "Lucia herself", lucia.builtin = lucia.plain = true, lucia.model = 0, lucia.stature = 1.435f;
     lucia.items.clear(), lucia.dofs.clear(), lucia.skin.clear();
     g_people.push_back(lucia);
-    for (fs::directory_iterator it(people_dir(), ec), end; !ec && it != end && g_people.size() < 300; it.increment(ec)) {
-        const auto name = it->path().stem().string();
-        if (it->path().extension() != L".txt" || name == "salon" || name == "lucia" || name == "active" || name == "worn")
-            continue;
-        std::ifstream f(it->path());
-        people::Person p = people::read(f);
-        p.file = name;
-        if (const auto why = people::allowed(p); !why.empty()) {
-            logf("people: %s.txt left out - %s", name.c_str(), why.c_str());
-            continue;
+    for (const bool shipped : {false, true}) {
+        for (fs::directory_iterator it(shipped ? shipped_dir() : people_dir(), ec), end; !ec && it != end && g_people.size() < 300; it.increment(ec)) {
+            const auto name = it->path().stem().string();
+            if (it->path().extension() != L".txt" || name == "salon" || name == "lucia" || name == "active" || name == "worn")
+                continue;
+            std::error_code no;
+            if (shipped && (fs::exists(people_dir() / it->path().filename(), no) || fs::exists(people_dir() / L"removed" / it->path().filename(), no)))
+                continue;  // the user has her, or took her out
+            std::ifstream f(it->path());
+            people::Person p = people::read(f);
+            p.file = name, p.shipped = shipped;
+            if (const auto why = people::allowed(p); !why.empty()) {
+                logf("people: %s.txt left out - %s", name.c_str(), why.c_str());
+                continue;
+            }
+            g_people.push_back(p);
         }
-        g_people.push_back(p);
     }
     std::sort(g_people.begin() + 2, g_people.end(), [](const auto& a, const auto& b) { return a.name < b.name; });
     std::string l;
@@ -482,16 +691,14 @@ void read_people()  // at the start, after donor.txt and body.txt
         while (std::getline(f, l))
             if (sscanf(l.c_str(), "%x", &h) == 1 && h)
                 g_worn_ever.insert(h);
-    suits_read();
     eyes_read();
-    Suit old{"My bikini", {}, {}};  // of 0.4.0: the one outfit active.txt held
     skin::tan_shape(0);
     g_sliders.clear(), g_old = {}, g_marks_of.clear(), g_tints_of.clear();
+    g_nude_on = false, g_kept.clear();
     bool fresh = false, global = false;  // written by this version; by 0.6: one set of sliders already
     if (std::ifstream f(people_dir() / L"active.txt"); f)
         while (std::getline(f, l)) {
             char w[80] = {};
-            Item i;
             if (sscanf(l.c_str(), "look %79s", w) == 1)
                 g_look = w;
             else if (sscanf(l.c_str(), "shape %79s", w) == 1)
@@ -502,18 +709,11 @@ void read_people()  // at the start, after donor.txt and body.txt
                 g_tints_of = strcmp(w, "none") ? w : "", fresh = true;
             else if (sscanf(l.c_str(), "character %79s", w) == 1)
                 g_character = w;
-            else if (sscanf(l.c_str(), "suit %x:%x", &i.h, &i.v) == 2)
-                old.suit.push_back(i);
-            else if (sscanf(l.c_str(), "with %x:%x", &i.h, &i.v) == 2)
-                old.with.push_back(i);
+            else if (l.rfind("nude ", 0) == 0)
+                g_nude_on = l == "nude 1";
             else
                 global |= l.rfind("copy ", 0) == 0, settings_in(l);
         }
-    if (!old.suit.empty() && old.suit.size() + old.with.size() < 40 && suit_named(old.name) < 0) {
-        g_suits.push_back(old);
-        suit_use(static_cast<int>(g_suits.size()) - 1);
-        suits_write(), save_active();
-    }
     characters_read();
     if (!person(g_shape_of))
         g_shape_of = "salon";
@@ -544,6 +744,7 @@ void read_people()  // at the start, after donor.txt and body.txt
     wear_skin();
     if (!fresh)
         save_active();
+    g_said = active_text(), g_undo.clear();
     logf("people: %zu in the bucket; look %s, proportions %s, %zu sliders of the user's", g_people.size(), g_look.c_str(), g_shape_of.c_str(), g_sliders.size());
 }
 
@@ -631,9 +832,9 @@ void change_done(const rule::Donor& d, size_t kit, size_t lost)
     g_look = c.file, g_shape_of = c.keep_shape.empty() ? c.file : c.keep_shape;
     wear_skin();
     set_shape();
-    save_active();
+    g_undoing = true, save_active(), g_undoing = false;  // the end of the change the user asked for: no step of its own
     if (!p.builtin)
-        save_person(p);
+        learn_groups(p), keep_learned(p);
     iris::again(1.0);
     std::string left;
     if (!p.builtin)
@@ -759,8 +960,11 @@ void put_on(const std::string& file)
         g_shape_of = file, g_sliders.clear();  // the sliders show hers now
     if (b[2])
         g_marks_of = file;
-    if (b[3])
+    if (b[3]) {  // her complexion: the colour bars of the last woman or character do not stay on her (a cold tint made one blue)
         g_tints_of = file;
+        for (const int w : {skin::TONE, skin::WARM, skin::COLD, skin::HUE})
+            skin::set(w, 0);
+    }
     bring_skin(*p, b[2], b[3]);
     const std::string shape = g_shape_of;
     if (look != g_look || pieces) {
@@ -804,19 +1008,19 @@ bool person_back(const std::string& file)
     return true;
 }
 
-// A saved character goes on: its people, its sliders, its skin, eyes, bounce and bikini.
-void character_use(const std::string& file)
+// A saved character goes on: its people, its sliders, its skin, eyes and bounce. The nude view stays as the user has it.
+// Lucia set to a saved state: a character's file, or what active.txt held before (undo). name: what the messages call it;
+// character: the saved character she is made from now ("" none).
+bool state_use(std::istream& f, const std::string& name, std::string character)
 {
-    const Character* c = character(file);
-    std::ifstream f(characters_dir() / (file + ".txt"));
-    if (!c || !f)
-        return say("That character's file is gone.");
     std::vector<std::string> lines;
     std::string l, look, shape, marks_of, tints_of;
-    bool sources = false;
+    bool sources = false, undo = name.empty();
     while (std::getline(f, l) && lines.size() < 600) {
         char w[80] = {};
-        if (sscanf(l.c_str(), "look %79s", w) == 1)
+        if (undo && sscanf(l.c_str(), "character %79s", w) == 1)
+            character = w;
+        else if (sscanf(l.c_str(), "look %79s", w) == 1)
             look = w;
         else if (sscanf(l.c_str(), "marksof %79s", w) == 1)
             marks_of = strcmp(w, "none") ? w : "", sources = true;
@@ -832,13 +1036,15 @@ void character_use(const std::string& file)
     person_back(look), person_back(shape);
     people::Person* lp = person(look);
     people::Person* sp = person(shape);
+    const std::string who = undo ? "Undo" : name;
     if (!lp || !sp)
-        return say(c->name + ": " + (lp ? shape : look) + " is no longer in the bucket.");
+        return say(who + ": " + (lp ? shape : look) + " is no longer in the bucket."), false;
     for (const people::Person* p : {lp, sp})
         if (!p->builtin)
             if (const auto why = people::allowed(*p); !why.empty())
-                return say(c->name + ": " + why);
+                return say(who + ": " + why), false;
     const bool pieces = freckle_pieces(g_marks_of, g_look);
+    const auto kept = g_kept;
     settings_clear();
     for (const auto& x : lines)
         settings_in(x);
@@ -846,7 +1052,9 @@ void character_use(const std::string& file)
         marks_of = g_old.marks ? look : "", tints_of = g_old.tints ? look : "";
     person_back(marks_of), person_back(tints_of);
     g_marks_of = person(marks_of) ? marks_of : "", g_tints_of = person(tints_of) ? tints_of : "";
-    g_undies.failed = false, g_character = file;
+    g_character = character;
+    if (g_kept != kept)
+        kept_changed();
     if (g_look != lp->file || pieces != freckle_pieces(g_marks_of, lp->file) || g_change.on) {
         change_to(lp->file);
         if (g_change.on)
@@ -860,7 +1068,41 @@ void character_use(const std::string& file)
     save_active();
     g_look_now.store(true);
     if (!g_change.on)
-        say(c->name + " is on Lucia now.");
+        say(undo ? "Undone." : name + " is on Lucia now.");
+    return true;
+}
+void character_use(const std::string& file)
+{
+    const Character* c = character(file);
+    std::ifstream f(characters_dir() / (file + ".txt"));
+    if (!c || !f)
+        return say("That character's file is gone.");
+    state_use(f, c->name, file);
+}
+// One step back: what she was before the last change.
+void undo()
+{
+    if (g_undo.empty())
+        return say("Nothing to undo.");
+    std::istringstream f(g_undo.back());
+    g_undo.pop_back();
+    g_undoing = true;
+    const bool ok = state_use(f, "", "");
+    g_undoing = false;
+    if (!ok)
+        g_said = active_text();
+}
+// Her look put on anew, after one of her other layers was switched: her proportions stay.
+void look_again(const std::string& file)
+{
+    if (g_look != file)
+        return;
+    const std::string shape = g_shape_of;
+    change_to(file);
+    if (g_change.on)
+        g_change.keep_shape = shape;
+    else if (person(shape))
+        g_shape_of = shape, set_shape();
 }
 
 // ---- Saving somebody who stands near her
@@ -887,13 +1129,13 @@ vise::Vec3 coords_of(vise::NativeHandle h)
     nc.push_bool(true);
     return call(nat::GET_ENTITY_COORDS, nc) ? nc.return_vec3() : vise::Vec3{};
 }
-// The nearest woman, whoever she is; a man only when no woman is near. Somebody Lucia faces counts as nearer than
-// somebody behind her: the user means the one they are looking at.
+// The nearest woman to whoever is played (Jason can save her as well), whoever she is; a man only when no woman is near.
+// Somebody the player faces counts as nearer than somebody behind them: the user means the one they are looking at.
 void look_near()
 {
     g_near = {};
     const uintptr_t me = player_ptr();
-    if (!me || !is_lucia(me))
+    if (!me)
         return;
     const auto mine = entity_guid(me);
     if (!exists(mine))
@@ -943,17 +1185,11 @@ std::vector<std::pair<uint32_t, float>> controls_now(uintptr_t ped)
                 v.emplace_back(d.id, d.value);
     return v;
 }
-void grab_start()
+std::string g_grabbed_file;  // who was saved last
+void grab_of(const Near& n)
 {
-    if (g_grab.on)
-        return;
-    look_near();
-    if (g_near.name.empty())
-        return say("Nobody is within 6 metres of Lucia.");
-    if (!g_near.ok)
-        return say("Only a man is near: only women can be used.");
-    const auto n = g_near;
-    logf("people: saving the nearest woman: model %016llx, %s, %.1f m away", static_cast<unsigned long long>(n.model), n.listed ? "known by name" : "not known by name", n.away);
+    g_grabbed_file.clear();
+    logf("people: saving a woman: model %016llx, %s, %.1f m away", static_cast<unsigned long long>(n.model), n.listed ? "known by name" : "not known by name", n.away);
     people::Person p;
     p.model = n.model, p.name = people::clean_name(n.listed ? n.name : "Woman"), p.female = true;
     for (const auto& i : capture(n.h))
@@ -971,6 +1207,17 @@ void grab_start()
     p.dofs = controls_now(n.ped);
     g_grab = {true, n.ped, n.h, p, g_now + 0.4};
 }
+void grab_start()
+{
+    if (g_grab.on)
+        return;
+    look_near();
+    if (g_near.name.empty())
+        return say("Nobody is within 6 metres.");
+    if (!g_near.ok)
+        return say("Only a man is near: only women can be used.");
+    grab_of(g_near);
+}
 void grab_tick()
 {
     if (!g_grab.on || g_now < g_grab.at)
@@ -985,10 +1232,11 @@ void grab_tick()
             return it != m.end() && std::fabs(it->second - d.second) > 2e-3f;
         });
     }
+    learn_groups(p);  // while she is here: the names of her layers
     const auto body = people::fit(p, g_kinds);
     for (const auto& o : g_people)
         if (o.model == p.model && (o.builtin || people::fit(o, g_kinds).donor.core == body.donor.core))
-            return say(o.name + " is in the bucket already.");
+            return g_grabbed_file = o.file, say(o.name + " is in the bucket already.");
     int same = 1;
     for (const auto& o : g_people)
         same += o.name.rfind(p.name, 0) == 0;
@@ -1010,7 +1258,142 @@ void grab_tick()
          p.dofs.size(), body.no.empty() ? "whole look" : body.no.c_str());
     g_people.push_back(p);
     std::sort(g_people.begin() + 2, g_people.end(), [](const auto& a, const auto& c) { return a.name < c.name; });
+    g_grabbed_file = p.file;
     say("Saved: " + p.name + (body.no.empty() ? "" : ". " + body.no));
+}
+
+// ---- Any woman of the game, without looking for her: VISE makes her for a moment high over the player, out of the picture.
+// She is read and saved the way somebody who stands near is, and taken out of the world again.
+struct Fetch {
+    enum Step { Off, Load, Come, Settle, Read, Late } step = Off;
+    int at = 0;  // of tables::WOMEN
+    double since = 0;
+    vise::Vec3 where{};
+    std::vector<uintptr_t> before;  // who was there already
+    uintptr_t ped = 0;
+    vise::NativeHandle h{};
+    std::string done;  // her file, for the menu to open
+} g_fetch;
+constexpr uint64_t VISE_CREATE_PED = 0x5649534550454431ull;  // VISE::_CREATE_PED: (model u64, Vec3, heading f32) -> i32, 1 when it was taken
+constexpr float FETCH_UP = 25.f;
+bool model_call(uint64_t native, uint64_t model)
+{
+    vise::NativeCall nc{};
+    nc.push_u64(model);
+    return call(native, nc) && nc.return_bool();
+}
+void fetch_gone()  // out of the world, if she is in it
+{
+    auto& f = g_fetch;
+    if (f.h.valid() && exists(f.h) && ped_live(f.ped) && entity_guid(f.ped) == f.h) {
+        alignas(16) vise::NativeHandle h = f.h;
+        vise::NativeCall nc{};
+        nc.push_u64(reinterpret_cast<uint64_t>(&h));
+        call(vise::natives::PED::DELETE_PED, nc);
+    }
+    f.h = {}, f.ped = 0;
+}
+void fetch_end(const std::string& why = "")
+{
+    fetch_gone();
+    model_call(vise::natives::STREAMING::SET_MODEL_AS_NO_LONGER_NEEDED, tables::WOMEN[g_fetch.at].model);
+    const std::string done = why.empty() ? g_grabbed_file : "";
+    g_fetch = {}, g_fetch.done = done;
+    if (!why.empty())
+        say(why);
+}
+void fetch_start(int at)
+{
+    if (at < 0 || at >= static_cast<int>(std::size(tables::WOMEN)))
+        return;
+    if (g_fetch.step != Fetch::Off || g_grab.on)
+        return say("One at a time: another woman is still being fetched.");
+    if (g_people.size() >= 300)
+        return say("The bucket is full (300 people).");
+    const uint64_t model = tables::WOMEN[at].model;
+    if (std::binary_search(std::begin(tables::CHILD_MODELS), std::end(tables::CHILD_MODELS), model))
+        return;
+    if (!player_ptr() || g_loading || g_saving)
+        return say("Not now: the game is not ready.");
+    g_fetch = {}, g_fetch.step = Fetch::Load, g_fetch.at = at, g_fetch.since = g_now;
+    model_call(vise::natives::STREAMING::REQUEST_MODEL, model);
+    logf("people: fetching %s, model %016llx", tables::WOMEN[at].name, static_cast<unsigned long long>(model));
+    say(std::string("Fetching ") + tables::WOMEN[at].name + "...", 20);
+}
+void fetch_tick()
+{
+    auto& f = g_fetch;
+    if (f.step == Fetch::Off)
+        return;
+    if (g_loading) {  // the world is made anew: she is not in it
+        const bool told = f.step == Fetch::Late;
+        g_fetch = {};
+        return told ? void() : say("The game is loading: she was not fetched.");
+    }
+    if (g_saving)
+        return;
+    const auto& w = tables::WOMEN[f.at];
+    const std::string name = w.name;
+    if (f.step == Fetch::Load) {
+        if (!model_call(vise::natives::STREAMING::HAS_MODEL_LOADED, w.model))
+            return g_now - f.since > 10 ? fetch_end(name + " did not load. The game may not have her here.") : void();
+        const uintptr_t me = player_ptr();
+        const auto mine = me ? entity_guid(me) : vise::NativeHandle{};
+        if (!exists(mine))
+            return fetch_end("Not now: the game is not ready.");
+        f.where = coords_of(mine), f.where.z += FETCH_UP, f.before = live_peds();
+        vise::NativeCall nc{};
+        nc.push_u64(w.model), nc.push_vec3(f.where), nc.push_f32(0.f);
+        if (!call(VISE_CREATE_PED, nc) || nc.return_i32() != 1)
+            return fetch_end("This VISE cannot bring her here. Stand near her and use " + std::string("\"Save the woman nearest\"."));
+        f.step = Fetch::Come, f.since = g_now;
+        return;
+    }
+    if (f.step == Fetch::Come || f.step == Fetch::Late) {
+        for (const uintptr_t p : live_peds()) {
+            uintptr_t arch = 0;
+            uint64_t m = 0;
+            if (std::find(f.before.begin(), f.before.end(), p) != f.before.end() || !rd(p + 0x20, arch) || arch < 0x10000 || !rd(arch + 0x60, m) || m != w.model)
+                continue;
+            const auto h = entity_guid(p);
+            if (!exists(h))
+                continue;
+            const auto o = coords_of(h);
+            if (std::fabs(o.x - f.where.x) > 4 || std::fabs(o.y - f.where.y) > 4 || o.z < f.where.z - FETCH_UP * 0.8f || o.z > f.where.z + 5)
+                continue;  // somebody of the street with the same model
+            f.ped = p, f.h = h;
+            if (f.step == Fetch::Late)  // too late: away with her
+                return fetch_gone(), void(g_fetch = {});
+            vise::NativeCall mine{}, still{};
+            mine.push_handle(h), mine.push_bool(true), mine.push_bool(true);
+            call(vise::natives::ENTITY::SET_ENTITY_AS_MISSION_ENTITY, mine);
+            still.push_handle(h), still.push_bool(true);
+            call(vise::natives::ENTITY::FREEZE_ENTITY_POSITION, still);
+            f.step = Fetch::Settle, f.since = g_now;
+            return;
+        }
+        if (f.step == Fetch::Come && g_now - f.since > 6) {
+            say(name + " did not come. Try once more, or stand near her and save her.");
+            model_call(vise::natives::STREAMING::SET_MODEL_AS_NO_LONGER_NEEDED, w.model);
+            f.step = Fetch::Late, f.since = g_now;
+        } else if (f.step == Fetch::Late && g_now - f.since > 20)
+            g_fetch = {};
+        return;
+    }
+    if (!ped_live(f.ped) || !(entity_guid(f.ped) == f.h))
+        return g_grab.on = false, fetch_end(name + " was gone before she could be read. Try once more.");
+    if (f.step == Fetch::Settle) {
+        if (g_now - f.since < 1)
+            return;
+        const auto shape = controls_now(f.ped);
+        if ((capture(f.h).size() < 3 || shape.empty()) && g_now - f.since < 5)
+            return;  // not dressed yet
+        grab_of({f.ped, f.h, w.model, 0, name, true, true});
+        if (!g_grab.on)
+            return fetch_end(g_say.empty() ? name + " could not be read." : g_say);
+        f.step = Fetch::Read;
+    } else if (!g_grab.on)  // read and saved, or it was said why not
+        fetch_end();
 }
 void remove_person(const std::string& file)
 {
@@ -1030,7 +1413,11 @@ void remove_person(const std::string& file)
     std::error_code ec;
     // out of the list, not destroyed: people\\removed
     fs::create_directories(people_dir() / L"removed", ec);
-    fs::rename(people_dir() / (file + ".txt"), people_dir() / L"removed" / (file + ".txt"), ec);
+    const fs::path gone = people_dir() / L"removed" / (file + ".txt");
+    if (p->shipped)  // her own file stays where it is: this one keeps her out
+        ec = write_file(gone, [&](std::ostream& f) { people::write(f, *p); }) ? std::error_code() : std::make_error_code(std::errc::io_error);
+    else
+        fs::rename(people_dir() / (file + ".txt"), gone, ec);
     if (ec)
         return say("Could not remove the file.");
     std::erase_if(g_people, [&](const auto& x) { return x.file == file; });

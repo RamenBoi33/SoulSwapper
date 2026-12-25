@@ -12,9 +12,11 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
+#include "anatomy.hpp"
 #include "people_tables.hpp"
 #include "stock.hpp"
 #include "tables.hpp"
+#include "tattoo_places.hpp"
 
 struct Item {
     uint32_t h = 0, v = 0;
@@ -47,8 +49,27 @@ struct Kinds {
     }
 };
 inline bool tattoo(int k) { return k >= 20 && k <= 23; }
+inline bool tattoo_place(uint32_t place) { return in(TATTOO_PLACES, place); }
 // the salon's: hair and its colour, brow and lash makeup, lipstick ... nails. Kinds with several pieces at once (50) are not.
 inline bool salon(int k) { return k >= 0 && k <= 19 && k != 7 && k != 9; }
+
+// Nipples, vulva and pubic hair. A body of the game has none: they are pieces of their own that the game puts on only when
+// she is bare there (her undressed look has them, an outfit does not), and an NPC's look never has them. Lucia's are in her
+// stock body (her lower body is whole). The donor's body gets the pieces the game pairs with it, its skin is drawn for
+// them, and Lucia's pubic hair (as Modmee did).
+inline bool nipple(uint32_t h) { return in(anatomy::NIPPLES, h); }
+inline bool lower_piece(uint32_t h) { return in(anatomy::LOWERS, h); }
+inline bool body_hair(uint32_t h) { return h == anatomy::LUCIA_BODY_HAIR; }
+inline bool anatomy_piece(uint32_t h) { return nipple(h) || lower_piece(h) || body_hair(h); }
+inline uint32_t nipples_of(uint32_t upper)
+{
+    const uint32_t p = anatomy::of(std::begin(anatomy::NIPPLES_OF), std::end(anatomy::NIPPLES_OF), upper);
+    return p ? p : anatomy::LUCIA_NIPPLES;
+}
+inline uint32_t lower_of(uint32_t lower) { return anatomy::of(std::begin(anatomy::LOWER_OF), std::end(anatomy::LOWER_OF), lower); }
+struct Bare {
+    uint32_t nipples = 0, lower = 0;  // what fits the body: the nipples, and the piece over her lower body (0: none)
+};
 
 struct Donor {
     uint64_t model = 0;
@@ -58,6 +79,7 @@ struct Donor {
     uint32_t at_head = 0, at_upper = 0, at_lower = 0;  // the same three by the place each goes to, where that is known: the lists do not have every head
     uint32_t face = 0;  // the piece over the head mesh; 0: not named in donor.txt, not checked
     std::unordered_set<uint32_t> under;  // hers, but the game's own piece of that place goes over it (lipstick)
+    Bare bare;  // the game's pieces for her body when she is bare
     bool ready() const { return model && head && upper && lower; }
     // "" or why the list cannot be used. Adults only: a piece of a child's body refuses the whole donor.
     std::string check()
@@ -76,11 +98,12 @@ struct Donor {
                 return "a child's piece is in the list";
         const auto placed = [&](uint32_t h) { return h && std::any_of(core.begin(), core.end(), [&](const Item& i) { return i.h == h; }); };
         head = placed(at_head) ? at_head : head, upper = placed(at_upper) ? at_upper : upper, lower = placed(at_lower) ? at_lower : lower;
+        bare = {nipples_of(upper), lower_of(lower)};
         return !model ? "no model" : !head ? "no head" : !upper || !lower ? "no whole body" : "";
     }
 };
 struct Settings {
-    bool tattoos = false;
+    bool hide_tattoos = false;
     std::unordered_set<uint32_t> drop;
 };
 struct Memory {
@@ -124,7 +147,9 @@ inline bool unwanted(uint32_t h, const Donor& d, const Settings& s, const Kinds&
 {
     if (natural(h))
         return false;
-    return d.off.count(h) || s.drop.count(h) || (!s.tattoos && tattoo(k.of(h)));
+    if (anatomy_piece(h))  // the rule's own say: only the user's list takes them off
+        return s.drop.count(h) > 0;
+    return d.off.count(h) || s.drop.count(h) || (s.hide_tattoos && tattoo(k.of(h)));
 }
 inline bool clothing(uint32_t h) { return in(tables::CLOTHES, h); }
 // The clothes of a row in a fixed order: "the same clothes" tells a salon visit from another saved outfit.
@@ -179,15 +204,27 @@ inline bool foreign(const Row& r)
 }
 // The game's outfit with this body in it. `trusted`: the row's look is up to date (a salon at work on her), so nothing is
 // recalled over it.
-inline Row compose(const Row& game, bool trusted, const Row& body, const Donor& d, const Settings& s, const Kinds& k, const Memory& m)
+// `fit`: the pieces that fit `body` where she is bare.
+inline Row compose(const Row& game, bool trusted, const Row& body, const Bare& fit, const Donor& d, const Settings& s, const Kinds& k, const Memory& m)
 {
     if (!d.ready() || game.empty() || foreign(game))
         return {};
     const Row row = trusted ? game : recall(game, d, k, m);
     Row out, clothes;
     std::unordered_set<uint32_t> seen;
+    bool top = false, bottom = false;  // the game shows her breasts, her pubic hair: the pieces that fit the body she has
     for (const auto& i : row) {
-        if (!i.h || (!natural(i.h) && (unwanted(i.h, d, s, k) || has(d.core, i.h) || has(LUCIA_BODY, i.h) || in(tables::HEADS, i.h) || in(tables::BODY_MESHES, i.h))))
+        if (nipple(i.h) || lower_piece(i.h)) {
+            (nipple(i.h) ? top : bottom) = true;
+            continue;
+        }
+        if (body_hair(i.h)) {
+            bottom = true;
+            if (s.drop.count(i.h))
+                continue;
+        }
+        // her pubic hair is the game's say, like her brows: it stays where the game put it
+        if (!i.h || (!natural(i.h) && !body_hair(i.h) && (unwanted(i.h, d, s, k) || has(d.core, i.h) || has(LUCIA_BODY, i.h) || in(tables::HEADS, i.h) || in(tables::BODY_MESHES, i.h))))
             continue;
         if (!seen.insert(i.h).second)
             continue;
@@ -201,13 +238,16 @@ inline Row compose(const Row& game, bool trusted, const Row& body, const Donor& 
     const auto made_up = [&](int kind) { return std::any_of(out.begin(), out.end(), [&](const Item& i) { return k.of(i.h) == kind; }); };
     if (made_up(15) && made_up(16))
         std::erase_if(out, [](const Item& i) { return natural(i.h); });
+    for (const uint32_t h : {top ? fit.nipples : 0u, bottom ? fit.lower : 0u})
+        if (h && !s.drop.count(h))
+            out.push_back({h, 0x44e21c90});
     out.insert(out.end(), clothes.begin(), clothes.end());
     return out;
 }
 // The rule.
 inline Row dress(const Row& game, bool trusted, const Donor& d, const Settings& s, const Kinds& k, const Memory& m)
 {
-    return compose(game, trusted, d.core, d, s, k, m);
+    return compose(game, trusted, d.core, d.bare, d, s, k, m);
 }
 // Without the donor (her pieces are out of memory for a moment): Lucia's own whole body, so she never shows half of one.
 inline bool own_whole(const Row& r)
@@ -219,7 +259,7 @@ inline Row own(const Row& game, const Donor& d, const Settings& s, const Kinds& 
     Row body;
     for (const uint32_t h : LUCIA_OWN)
         body.push_back({h, 0x44e21c90});
-    return compose(game, false, body, d, s, k, m);
+    return compose(game, false, body, Bare{anatomy::LUCIA_NIPPLES, 0}, d, s, k, m);
 }
 // When the donor's model is asked for again. The game lets a request go with the script that was running (a switch, a load).
 struct Hold {

@@ -7,10 +7,13 @@
 #include <cstdio>
 #include <istream>
 #include <ostream>
+#include <set>
 #include <string>
 #include "game_owned.hpp"
 #include "people_tables.hpp"
 #include "skin_pieces.hpp"
+#include "shape_layers.hpp"
+#include "stock.hpp"
 #include "rule.hpp"
 
 namespace people {
@@ -20,6 +23,7 @@ constexpr uint32_t BASE = 0x44e21c90;
 
 struct Piece {
     uint32_t h = 0, v = 0, place = 0;  // place 0: not known yet
+    bool operator==(const Piece&) const = default;
 };
 struct Tint {
     uint32_t id = 0;
@@ -34,7 +38,11 @@ struct Person {
     std::vector<std::pair<uint32_t, float>> dofs;
     std::map<uint32_t, float> sliders;  // (till 0.5.0 the user's sliders were kept per person: read once, then they are in active.txt)
     bool marks = true;                  // freckles, moles, age spots
-    bool layers = false;                // skin layers nobody has named: they can be tattoos
+    bool shipped = false;               // she comes with the mod (default_people) and the user has no file of hers
+    bool layers = false;                // skin layers nobody has named
+    std::set<uint32_t> extra;           // her other layers the user chose to bring all the same (the "Other layers" page)
+    std::map<uint32_t, uint32_t> groups;  // the game's group of her pieces, as read while she was in memory
+    std::map<uint32_t, uint32_t> drawn;   // the skin layer such a piece carries, read with it: its name is found by that
     std::vector<Tint> skin;             // the flushes and tans the game put on them (skin.hpp)
     bool seen = false;                  // ... looked at: it may be none
     bool female = false;                // the game said so when they were saved (people who are not in WOMEN)
@@ -82,8 +90,61 @@ inline std::string allowed(const Person& p)
     return "";
 }
 
+// 1 body and skin, 2 freckles and moles, 3 never on Lucia on its own, 0 a place nobody has named
+inline int kind_of(const Piece& i, uint32_t place, const rule::Kinds& kinds)
+{
+    const bool head = rule::in(tables::HEADS, i.h), body = rule::in(tables::BODY_MESHES, i.h);
+    const int look = kinds.of(i.h);
+    int kind = head || body ? 1 : rule::clothing(i.h) || rule::tattoo_place(place) ? 3 : place_kind(place);
+    // a piece the salon tables name: only lashes and skin details are the body's
+    if (kind != 3 && look >= 0 && !(look >= 8 && look <= 10) && !(look >= 34 && look <= 43 && look != 35 && look != 37 && look != 42))
+        kind = 3;
+    return kind;
+}
+// The game's groups of pieces (property 2d497cdb), read from its catalogue: what they hold, by what is in them.
+constexpr uint32_t GROUP_BODY_SKIN = 0xa3c85cbf;  // her skin over a part of her body, scars and drawn-on marks with it; 21 a place
+constexpr uint32_t GROUP_SKIN = 0x4ed5bf9d;       // skin layers (the nude skin with its nipples and pubic detail)
+constexpr uint32_t GROUP_CLOTHES = 0x3aa5d196, GROUP_LOOK = 0xd0e32028, GROUP_ACCESSORY = 0xb9b40a57, GROUP_HAIR = 0x4a735af1;
+inline uint32_t group(const Person& p, uint32_t h)
+{
+    const auto it = p.groups.find(h);
+    return it == p.groups.end() ? 0 : it->second;
+}
+inline const char* layer_name(uint32_t g) { return g == GROUP_BODY_SKIN ? "Body skin" : g == GROUP_SKIN ? "Skin layer" : "Extra"; }
+inline uint32_t drawn(const Person& p, uint32_t h)  // the skin layer a piece of hers carries; 0: none, or not read yet
+{
+    const auto it = p.drawn.find(h);
+    return it != p.drawn.end() ? it->second : skin_tables::carried_by(h);
+}
+// One of her other layers: a piece left off that is not clothing, hair, makeup, nails or an accessory, not her nipples or body
+// hair, nor a tattoo. Her body skin and scars are among them; the game has no names for them, only its groups.
+// The user may switch each on for her ("Other layers"); none comes across otherwise.
+inline bool other_layer(const Piece& i, const rule::Kinds& kinds, const Person& p)
+{
+    const uint32_t place = i.place ? i.place : known_place(i.h);
+    if (!place || rule::tattoo_place(place) || rule::clothing(i.h) || kinds.of(i.h) >= 0 || rule::anatomy_piece(i.h) || rule::in(tables::CHILD, i.h))
+        return false;
+    for (const auto& l : LOOK_PLACES)
+        if (l.place == place)
+            return false;
+    if (const uint32_t g = group(p, i.h); g == GROUP_CLOTHES || g == GROUP_LOOK || g == GROUP_ACCESSORY || g == GROUP_HAIR)
+        return false;
+    const int k = kind_of(i, place, kinds);
+    return k == 3 || k == 0;
+}
+inline std::vector<Piece> other_layers(const Person& p, const rule::Kinds& kinds)
+{
+    std::vector<Piece> v;
+    for (const auto& i : p.items)
+        if (other_layer(i, kinds, p) && std::none_of(v.begin(), v.end(), [&](const Piece& x) { return x.h == i.h; }))
+            v.push_back(i);
+    std::stable_sort(v.begin(), v.end(), [&](const Piece& a, const Piece& b) { return group(p, a.h) == GROUP_BODY_SKIN && group(p, b.h) != GROUP_BODY_SKIN; });
+    return v;
+}
+
 // What of their pieces goes on Lucia. Places not known yet are filled in by the caller first (the game knows them while the
-// person is in memory). Clothes, badges, jewellery, hair, makeup, nails, tattoos and body hair never do.
+// person is in memory). Clothes, badges, jewellery, hair, makeup, nails, tattoos and body hair never do, except other layers
+// the user switched on for her.
 inline Fit fit(const Person& p, const rule::Kinds& kinds)
 {
     Fit f;
@@ -94,12 +155,9 @@ inline Fit fit(const Person& p, const rule::Kinds& kinds)
     bool teeth = false, common = false;
     for (const auto& i : p.items) {
         const uint32_t place = i.place ? i.place : known_place(i.h);
-        const bool head = rule::in(tables::HEADS, i.h), body = rule::in(tables::BODY_MESHES, i.h);
-        const int look = kinds.of(i.h);
-        int kind = head || body ? 1 : rule::clothing(i.h) ? 3 : place_kind(place);
-        // a piece the salon tables name: only lashes and skin details are the body's
-        if (kind != 3 && look >= 0 && !(look >= 8 && look <= 10) && !(look >= 34 && look <= 43 && look != 35 && look != 37 && look != 42))
-            kind = 3;
+        int kind = kind_of(i, place, kinds);
+        if (p.extra.count(i.h) && other_layer(i, kinds, p))
+            kind = 1;  // the user's choice
         if (kind == 0 && place)
             ++f.layers;
         if (kind == 2)
@@ -208,6 +266,12 @@ inline void write(std::ostream& f, const Person& p)
         f << "skin seen 2\n";
     for (const auto& t : p.skin)
         snprintf(b, sizeof b, "tint %08x %d %d\n", t.id, t.zone, t.pct), f << b;
+    for (const uint32_t h : p.extra)
+        snprintf(b, sizeof b, "extra %08x\n", h), f << b;
+    for (const auto& [h, g] : p.groups)
+        snprintf(b, sizeof b, "group %08x %08x\n", h, g), f << b;
+    for (const auto& [h, l] : p.drawn)
+        snprintf(b, sizeof b, "drawn %08x %08x\n", h, l), f << b;
 }
 inline Person read(std::istream& f)
 {
@@ -235,6 +299,16 @@ inline Person read(std::istream& f)
             p.layers = n != 0;
         else if (sscanf(l.c_str(), "female %d", &n) == 1)
             p.female = n != 0;
+        else if (sscanf(l.c_str(), "group %x %x", &a, &b) == 2) {
+            if (a && b && p.groups.size() < 255)
+                p.groups[a] = b;
+        } else if (sscanf(l.c_str(), "drawn %x %x", &a, &b) == 2) {
+            if (a && b && p.drawn.size() < 255)
+                p.drawn[a] = b;
+        } else if (sscanf(l.c_str(), "extra %x", &a) == 1) {
+            if (a && p.extra.size() < 64)
+                p.extra.insert(a);
+        }
         else if (sscanf(l.c_str(), "item %x:%x %x", &a, &b, &c) >= 2) {
             if (a && p.items.size() < 255)
                 p.items.push_back({a, b, c});
@@ -263,5 +337,6 @@ inline void take_off_others(rule::Donor& d, const std::unordered_set<uint32_t>& 
         d.off.erase(i.h);
     for (const uint32_t h : LUCIA_BODY)  // stock pieces: put in and taken out by the rule itself
         d.off.erase(h);
+    std::erase_if(d.off, [](uint32_t h) { return rule::anatomy_piece(h); });  // so are nipples and vulvas: bodies share them
 }
 }  // namespace people

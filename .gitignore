@@ -37,17 +37,13 @@ __pycache__/
 Thumbs.db
 desktop.ini
 
-# ---- defaults\ is what ships with the mod: the bucket's women, bikinis.txt, eyes.txt, donor.txt, body.txt, soulswapper.ini.
+# ---- defaults\ is what ships with the mod: the women in default_people, bikinis.txt, eyes.txt, donor.txt, body.txt, soulswapper.ini.
 # Everything personal stays out, even if a whole plugins\soulswapper folder is dropped in there.
 /defaults/characters/
 /defaults/remembered.txt
 /defaults/photos.txt
 /defaults/eyes/
-/defaults/people/active.txt
-/defaults/people/worn.txt
-/defaults/people/salon.txt
-/defaults/people/lucia.txt
-/defaults/people/removed/
+/defaults/people/
 
 # never, anywhere: saved characters outside the tests, textures built from the game's own, copies of a data folder
 *.ttpf

@@ -119,15 +119,15 @@ void read_ini(bool first)
                 logf("ini: '%s' not understood", l.c_str());
         } else if (key == "enabled")
             c.enabled = val != "0";
-        else if (key == "tattoos")
-            c.rule.tattoos = val == "1";
+        else if (key == "hide_tattoos")  // (till 0.9.13 "tattoos", which hid them on every install: not read any more)
+            c.rule.hide_tattoos = val == "1";
         else if (key == "menu_camera")
             c.camera = val != "0";
         else if (key == "menu_key" || key == "add_key") {
             if (const uint32_t k = key_of(val))
                 (key == "menu_key" ? g_menu_key : g_add_key).store(k);
             else if (key == "add_key" && (val == "none" || val == "off" || val.empty()))
-                g_add_key.store(0);  // no key for it: the menu still has "Save the woman nearest to Lucia"
+                g_add_key.store(0);  // no key for it: the menu still has "Save the woman nearest to you"
             else
                 logf("ini: %s '%s' is not a key", key.c_str(), val.c_str());
         }
@@ -143,7 +143,7 @@ void read_ini(bool first)
     if (!first)
         set_shape();
     ++g_rev;
-    logf("settings %s: enabled %d, tattoos %d, %zu pieces never on, %zu proportions of yours over %zu of hers", first ? "read" : "read again", c.enabled, c.rule.tattoos,
+    logf("settings %s: enabled %d, tattoos hidden %d, %zu pieces never on, %zu proportions of yours over %zu of hers", first ? "read" : "read again", c.enabled, c.rule.hide_tattoos,
          c.rule.drop.size(), c.sliders.size(), g_body.size());
 }
 bool read_data()
@@ -237,6 +237,7 @@ struct Ped {
     std::unordered_map<uint32_t, Fight> fights;
     std::unordered_set<uint32_t> let_go;  // controls an animation drives
     std::map<uint32_t, float> natural, wrote;  // what the game had there, and what we put
+    std::map<uint32_t, float> games;           // the game's own fat and muscle, as last seen (for the log)
     std::unordered_set<uint32_t> returned;     // given back to the game
 };
 std::vector<Ped> g_peds;
@@ -257,30 +258,18 @@ std::vector<Row> g_photos;  // as the game asked, newest last
 bool g_photos_new = false;
 uint32_t g_photos_rev = 0;
 uint32_t g_epoch = 1;    // one more after every load
-// While her shape or skin is being changed in the menu she can stand there in a bikini of the game's, and has her clothes back
-// after it. Both pieces or nothing: she is never put in less.
-constexpr uint32_t BIKINI[2] = {0x2DB3D228, 0xB6BA92D3};  // Ribbon Tie top and Skimpy Hike bottoms, black and taupe
-const Row BLACK_BIKINI{{BIKINI[0], 0x44e21c90}, {BIKINI[1], 0x44e21c90}};
-Row g_suit = BLACK_BIKINI;                // what covers her: all of it or nothing
-Row g_suit_with;                          // what goes with it: shoes, a hat
-struct Suit {
-    std::string name;
-    Row suit, with;
-};
-std::vector<Suit> g_suits{{"The black bikini", BLACK_BIKINI, {}}};  // the user's, after the black one
-int g_suit_at = 0;
-bool g_try_out = false;                   // the menu is closed and she stays as it showed her, bikini and all
-bool g_bikini_on = false;                 // the user's switch
-std::atomic<bool> g_bikini_now{false};    // ... and the menu is on a page where it counts
-struct Undies {
-    bool on = false, failed = false;
+// While her shape or skin is being changed in the menu she can stand there nude ("View her nude"), and has her clothes back
+// after it.
+bool g_try_out = false;                 // the menu is closed and she stays as it showed her
+bool g_nude_on = false;                 // the user's switch
+std::atomic<bool> g_nude_now{false};    // ... and the menu is open, or "Test in game"
+struct Nude {
+    bool on = false;
     uintptr_t ped = 0;
     Row clothes;   // hers, to come back
-    Row rest;      // ... and what else had to go
-    int id = -1;   // our outfit with the bikini
-    int stage = 0;    // 1: the first way did not do, everything goes but her body and hair
-    double bad = 0;   // pieces are missing since then
-} g_undies;
+    Row bare;      // her nipples, vulva and pubic hair as the game had them, to come back with her clothes
+    int id = -1;   // our outfit without the clothes
+} g_nude;
 uint32_t g_given = 0, g_later = 0, g_back = 0, g_emptied = 0, g_lost = 0, g_own = 0;
 
 Ped* ped_of(uintptr_t p, bool add)
@@ -345,15 +334,24 @@ bool donor_here()
         lose_donor(g_donor.core[bad].h);
     return g_have.ready;
 }
+namespace owners { void need(uint32_t h, bool missed); }
 // Our outfit of these pieces: its number, or -1. A piece the game refuses is left out, unless it is the donor's.
 int out_for(Row want)
 {
     if (!g_have.ready && rule::has(want, g_donor.head))
         return -1;
-    std::erase_if(want, [](const Item& i) {
-        const auto r = g_refused.find(i.h);
-        return r != g_refused.end() && g_now - r->second < 60 && !rule::has(g_donor.core, i.h);
-    });
+    const auto refused = [](uint32_t h) {
+        const auto r = g_refused.find(h);
+        return r != g_refused.end() && g_now - r->second < 60 && !rule::has(g_donor.core, h);
+    };
+    // nipples the game does not have in memory now (their owner is not loaded): Lucia's own, which are there with her
+    for (auto& i : want)
+        if (rule::nipple(i.h) && i.h != anatomy::LUCIA_NIPPLES && refused(i.h))
+            i = {anatomy::LUCIA_NIPPLES, 0x44e21c90};
+    std::erase_if(want, [&](const Item& i) { return refused(i.h); });
+    for (const auto& i : want)  // its tag, also for an outfit made before and used again
+        if (rule::lower_piece(i.h))
+            tag_allow(i.h, i.v);
     for (int tries = 0; tries < 6; ++tries) {
         for (auto& [id, o] : g_outs)
             if (!o.stale && o.want == want) {
@@ -392,8 +390,14 @@ int out_for(Row want)
             lose_donor(h);
             return -1;
         }
-        logf("the game refused %08x - left out", h);
         g_refused[h] = g_now;
+        owners::need(h, true);
+        if (rule::nipple(h) && h != anatomy::LUCIA_NIPPLES && !rule::has(want, anatomy::LUCIA_NIPPLES)) {
+            logf("the game refused nipples %08x (not in memory) - Lucia's own instead", h);
+            want[bad] = {anatomy::LUCIA_NIPPLES, 0x44e21c90};
+            continue;
+        }
+        logf("the game refused %08x - left out", h);
         want.erase(want.begin() + bad);
     }
     return -1;
@@ -416,7 +420,32 @@ std::string diff(const Row& from, const Row& to)
             snprintf(b, sizeof b, "+%08x ", i.h), s += b;
     return s;
 }
-Row wanted(const Row& game) { return rule::dress(game, g_learner.trusted(game, g_epoch, g_donor), g_donor, g_cfg.rule, g_kinds, g_memory); }
+// Layers the user keeps on every body (a scar, a drawn-on mark), whoever's they are. They are no part of the donor: the game
+// may not have one in memory, and then it is left out for a while (out_for) and the body stays whole.
+std::vector<people::Piece> g_kept;
+uint32_t place_now(uint32_t h);
+bool is_kept(uint32_t h) { return std::any_of(g_kept.begin(), g_kept.end(), [&](const auto& k) { return k.h == h; }); }
+Row with_kept(Row r)
+{
+    if (r.empty())
+        return r;
+    for (const auto& k : g_kept) {
+        // a layer of the woman's own at that place, which came with her body, goes before it
+        const bool taken = std::any_of(g_donor.core.begin(), g_donor.core.end(), [&](const Item& i) { return i.h != k.h && place_now(i.h) == k.place; });
+        if (taken && !rule::has(g_donor.core, k.h))
+            std::erase_if(r, [&](const Item& i) { return i.h == k.h; });
+        else if (!taken && !rule::has(r, k.h))
+            r.push_back({k.h, k.v});
+    }
+    return r;
+}
+// Given up on by the game a moment ago: not a reason to dress her again.
+bool given_up(uint32_t h)
+{
+    const auto r = g_refused.find(h);
+    return r != g_refused.end() && g_now - r->second < 60;
+}
+Row wanted(const Row& game) { return with_kept(rule::dress(game, g_learner.trusted(game, g_epoch, g_donor), g_donor, g_cfg.rule, g_kinds, g_memory)); }
 
 void keep_photo(int id)
 {
@@ -716,8 +745,8 @@ void hold_donor()
     logf("the donor's pieces are in memory (%.1f s)", g_now - g_have.since);
 }
 
-bool save_suit(bool black);
 #include "bucket.hpp"
+#include "owners.hpp"
 #include "menu.hpp"
 
 // ---- The tick
@@ -730,7 +759,7 @@ void world_state()
         g_look_now.store(true);
     g_loading = screen, g_saving = save;
     if (screen && !was)
-        ++g_epoch, g_undies = {}, logf("loading screen");
+        ++g_epoch, g_nude = {}, logf("loading screen");
     if ((was && !screen) || (black && !dark))
         g_look_now.store(true), iris::again(1.0);
     was = screen, black = dark;
@@ -744,7 +773,7 @@ Hook* g_session = nullptr;
 void session_ends()
 {
     const bool eyes = iris::t.entry != 0;
-    ++g_epoch, g_loading = true, g_undies = {};
+    ++g_epoch, g_loading = true, g_nude = {};
     iris::reset();
     iris::again(1.5), iris::quiet = g_now + 1.5;
     g_look_now.store(true);
@@ -812,13 +841,28 @@ void write_shape(Ped& p, bool played)
     const uintptr_t store = store_of(p.ptr);
     if (!store)
         return;
+    int moved = 0;
+    std::string how;
     for (const Dof& c : controls_of(store)) {
+        if (rule::in(GAME_OWNED, c.id)) {  // never ours: does the game itself change them?
+            const float v = c.has ? c.value : 0.f;
+            if (const auto was = p.games.find(c.id); was != p.games.end() && std::fabs(v - was->second) > 0.1f && moved++ < 6) {
+                char b[48];
+                snprintf(b, sizeof b, " %08x %.2f>%.2f", c.id, was->second, v), how += b;
+            }
+            p.games[c.id] = v;
+        }
         const auto want = g_shape.find(c.id);
         const auto put = p.wrote.find(c.id);
-        if (put == p.wrote.end() ? want != g_shape.end() && !p.natural.count(c.id) : std::fabs(c.value - put->second) > 1e-3f)
+        if (put == p.wrote.end() ? want != g_shape.end() && !p.natural.count(c.id) : std::fabs(c.value - put->second) > 1e-3f) {
+            static std::map<uint32_t, double> told;  // once in ten seconds each: the game may do it at every frame
+            if (put != p.wrote.end() && g_mine.count(c.id) && std::fabs(c.value - put->second) > 0.05f && g_now >= told[c.id])
+                told[c.id] = g_now + 10, logf("shape: the game moved control %08x (a slider of the user's) from our %.3f to %.3f on %p", c.id, put->second, c.has ? c.value : 0.f, reinterpret_cast<void*>(p.ptr));
             p.natural[c.id] = c.has ? c.value : 0.f;  // the game's own, as it is now
+        }
         if (want == g_shape.end()) {
             if (put != p.wrote.end() && g_back_to.count(c.id) && p.returned.insert(c.id).second) {
+                logf("shape: control %08x back to the game's %.3f on %p (it had %.3f of ours)", c.id, p.natural.count(c.id) ? p.natural[c.id] : 0.f, reinterpret_cast<void*>(p.ptr), put->second);
                 set_param(store, c.id, p.natural.count(c.id) ? p.natural[c.id] : 0.f);
                 p.wrote.erase(c.id);
             }
@@ -840,6 +884,8 @@ void write_shape(Ped& p, bool played)
         set_param(store, c.id, want->second);
         p.wrote[c.id] = want->second, p.returned.erase(c.id);
     }
+    if (moved)
+        logf("shape: the game changed %d of her fat and muscle controls on %p:%s", moved, reinterpret_cast<void*>(p.ptr), how.c_str());
 }
 // Which part of her a piece covers, by its place on the body: 1 chest, 2 hips, 3 both. Open jackets and vests do not count.
 int cover_of(uint32_t place)
@@ -860,15 +906,17 @@ uint32_t place_now(uint32_t h)  // the game's word, else the tables'; kept once 
         return known[h] = p;
     return people::known_place(h);
 }
-bool body_piece(uint32_t h) { return rule::has(g_donor.core, h) || rule::has(LUCIA_BODY, h) || rule::has(LUCIA_OWN, h) || rule::in(tables::HEADS, h) || rule::in(tables::BODY_MESHES, h); }
+bool body_piece(uint32_t h) { return rule::anatomy_piece(h) || rule::has(g_donor.core, h) || rule::has(LUCIA_BODY, h) || rule::has(LUCIA_OWN, h) || rule::in(tables::HEADS, h) || rule::in(tables::BODY_MESHES, h); }
 // Clothes, and what lies under them without being in any list of clothes: it can hold the very place a bikini needs.
 bool garment(uint32_t h)
 {
     if (rule::clothing(h))
         return true;
-    if (g_kinds.of(h) >= 0 || body_piece(h))
+    if (g_kinds.of(h) >= 0 || body_piece(h) || is_kept(h))  // (her other layers the user switched on are her body)
         return false;
     const uint32_t place = place_now(h);
+    if (rule::tattoo_place(place))  // hers, from a shop or a mod: it stays on her skin
+        return false;
     return cover_of(place) != 0 || people::place_kind(place) == 0;
 }
 Row garments(const Row& r)
@@ -885,11 +933,6 @@ Row in_clothes(Row r, const Row& clothes)
             r.push_back(i);
     return r;
 }
-bool of_suit(uint32_t h) { return rule::has(g_suit, h) || rule::has(g_suit_with, h); }
-bool has_bikini(const Row& r)
-{
-    return std::all_of(g_suit.begin(), g_suit.end(), [&](const Item& i) { return rule::has(r, i.h); });
-}
 std::string with_places(const Row& r)
 {
     std::string s;
@@ -898,97 +941,87 @@ std::string with_places(const Row& r)
         snprintf(b, sizeof b, " %08x@%08x", i.h, place_now(i.h)), s += b;
     return s;
 }
-Row in_suit(const Row& row, int stage)
+// Lucia's undressed skin, as the game puts it on her in the shower: the layer with her nipples' and pubic detail (place
+// 0458b227) and 22a15897 (place 1e047664). Clothes to the game's lists; here they are skin.
+constexpr Item NUDE_SKIN[] = {{0x7998a2d4, 0x44e21c90}, {0x22a15897, 0x44e21c90}};
+constexpr uint32_t NUDE_PLACE[] = {0x0458b227, 0x1e047664};
+bool nude_skin(uint32_t h) { return std::any_of(std::begin(NUDE_SKIN), std::end(NUDE_SKIN), [&](const Item& i) { return i.h == h; }); }
+// A piece of a woman's skin over a part of her body (the game's group): by her saved file, else by the game's catalogue.
+bool body_skin(uint32_t h)
 {
-    Row r = row;
-    if (stage)  // her body and hair, nothing else
-        std::erase_if(r, [](const Item& i) { const int k = g_kinds.of(i.h); return !body_piece(i.h) && k != 0 && k != 1; });
-    Row suit = g_suit_with;
-    suit.insert(suit.end(), g_suit.begin(), g_suit.end());  // what covers her goes on last: the later piece keeps its place
-    return in_clothes(r, suit);
+    if (const people::Person* p = person(g_look); p && p->groups.count(h))
+        return p->groups.at(h) == people::GROUP_BODY_SKIN;
+    static std::unordered_map<uint32_t, uint32_t> known;
+    if (const auto it = known.find(h); it != known.end())
+        return it->second == people::GROUP_BODY_SKIN;
+    const uint32_t g = g_base ? iris::group_of(h) : 0;
+    if (g)
+        known[h] = g;
+    return g == people::GROUP_BODY_SKIN;
 }
-// The row she should have for the menu's sake: her own, or the same in the bikini, or back in her clothes.
+// Clothes the game itself would call so: of its lists, or at a place that covers her. Not a layer of hers it cannot place.
+bool real_clothes(uint32_t h) { return rule::clothing(h) || cover_of(place_now(h)) != 0; }
+// What she has but her clothes; what they hid shows, as the game has it when she undresses: her nipples (the rule makes them
+// the ones that fit the donor's body), her pubic hair and the skin under her clothes. Lucia's undressed skin only where the
+// woman has none of her own: her own piece at that place (a pregnant belly, a dancer's own layer) or her own body skin stays,
+// and the nipple layer gives way to the one of the areola picker (the woman's own nipple colour, or the user's).
+Row nude(const Row& row)
+{
+    Row r;
+    for (const auto& i : row)
+        if (!garment(i.h) && !rule::anatomy_piece(i.h))
+            r.push_back(i);
+    const auto hers = [&](const Item& i) { return !rule::has(LUCIA_BODY, i.h) && !rule::has(LUCIA_OWN, i.h) && !nude_skin(i.h); };
+    const bool own_top = skin::g_pick[skin::PICK_AREOLA][1].load() != 0;
+    const bool own_skin = std::any_of(r.begin(), r.end(), [&](const Item& i) { return hers(i) && !is_kept(i.h) && body_skin(i.h); });
+    Row add{{anatomy::LUCIA_NIPPLES, 0x44e21c90}, {anatomy::LUCIA_BODY_HAIR, 0x44e21c90}};
+    for (size_t k = 0; k < std::size(NUDE_SKIN); ++k) {
+        const bool taken = std::any_of(r.begin(), r.end(), [&](const Item& i) { return hers(i) && place_now(i.h) == NUDE_PLACE[k]; });
+        if (!taken && !(k == 0 ? own_top : own_skin))
+            add.push_back(NUDE_SKIN[k]);
+    }
+    std::erase_if(r, [](const Item& i) { return nude_skin(i.h); });
+    r.insert(r.end(), add.begin(), add.end());
+    return r;
+}
+// The row she should have for the menu's sake: her own, or the same nude, or back in her clothes. Her clothes are the ones
+// she wore when the view came on; only clothes the game puts on her meanwhile take their place (a woman switched to while
+// nude brings layers of hers that may look like clothes, and they are not hers to wear again).
 Row for_menu(const Ped& p, bool played, const Row& row)
 {
-    auto& u = g_undies;
-    if (!g_bikini_now.load() && !u.on)
-        u.failed = false;
+    auto& u = g_nude;
     if (u.on && u.ped != p.ptr)
         return row;
-    const Row now = garments(row);
-    const bool ours = u.on && p.on == u.id;  // our outfit with it is what she was given last
-    const bool only_ours = std::all_of(now.begin(), now.end(), [](const Item& i) { return of_suit(i.h); });
-    const bool theirs = !ours && !only_ours && std::none_of(now.begin(), now.end(), [](const Item& i) { return of_suit(i.h); });
-    if (ours && !u.failed && !has_bikini(row) && g_bikini_now.load()) {
-        if (!u.bad)
-            u.bad = g_now;
-        if (g_now - u.bad < 0.25)  // the game may still be at it
-            return row;
-        u.bad = 0;
-        logf("bikini: the game did not keep every piece (try %d): she has%s", u.stage + 1, with_places(row).c_str());
-        if (u.stage++) {
-            u.failed = true;
-            say("The bikini did not go on: her clothes come back.", 5);
-        }
-    } else
-        u.bad = 0;
-    if (played && g_bikini_now.load() && !u.failed) {
-        if (has_bikini(row) && (only_ours || ours))
-            return row;
+    Row now = garments(row);
+    std::erase_if(now, [](const Item& i) { return nude_skin(i.h); });
+    const bool ours = u.on && u.id >= 0 && p.on == u.id;  // our outfit without them is what she was given last
+    const bool fresh = u.on && !ours && std::any_of(now.begin(), now.end(), [&](const Item& i) { return real_clothes(i.h) && !rule::has(u.clothes, i.h); });
+    if (played && g_nude_now.load()) {
+        // always her bare row: whether her nipples and vulva show is the nude view's say, not what the last look happened to have
         if (!u.on) {
-            u.on = true, u.ped = p.ptr, u.clothes = now, u.rest.clear(), u.id = -1, u.stage = 0;
-            for (const auto& i : row)  // what the second way would take off as well
-                if (const int k = g_kinds.of(i.h); !garment(i.h) && !body_piece(i.h) && k != 0 && k != 1)
-                    u.rest.push_back(i);
-            logf("bikini: goes on; she wore%s", with_places(row).c_str());
-        } else if (theirs)  // not changed yet, or the game has put something new on her meanwhile
+            if (now.empty())
+                return nude(row);
+            u.on = true, u.ped = p.ptr, u.clothes = now, u.bare.clear(), u.id = -1;
+            for (const auto& i : row)
+                if (rule::anatomy_piece(i.h))
+                    u.bare.push_back(i);
+            logf("nude: her clothes come off; she wore%s", with_places(row).c_str());
+        } else if (fresh) {
             u.clothes = now;
-        return in_suit(row, u.stage);
+            logf("nude: the game dressed her anew:%s", with_places(now).c_str());
+        }
+        return nude(row);
     }
     if (!u.on)
         return row;
-    if (theirs || same_pieces(now, u.clothes)) {  // she has them back
-        const bool failed = u.failed;
-        u = {}, u.failed = failed;
+    if (fresh || std::all_of(u.clothes.begin(), u.clothes.end(), [&](const Item& i) { return rule::has(row, i.h); })) {  // she has them back
+        u = {};
         return row;
     }
     Row back = in_clothes(row, u.clothes);
-    if (u.stage)
-        for (const auto& i : u.rest)
-            if (!rule::has(back, i.h))
-                back.insert(back.begin(), i);
+    std::erase_if(back, [](const Item& i) { return rule::anatomy_piece(i.h) || nude_skin(i.h); });  // covered again: as bare as before, no more
+    back.insert(back.end(), u.bare.begin(), u.bare.end());
     return back;
-}
-// "Save bikini outfit": what she wears now is what the switch puts on her from here on.
-void save_active();
-bool save_suit(bool black)  // true: what she wears now (or the black one) is in g_suit and g_suit_with
-{
-    auto& u = g_undies;
-    Row now;
-    const uintptr_t me = player_ptr();
-    if (!black) {
-        if (!me || !is_lucia(me) || !exists(entity_guid(me)))
-            return say("Lucia has to be the one you play."), false;
-        now = u.on ? u.clothes : garments(capture(entity_guid(me)));
-    }
-    Row suit = BLACK_BIKINI, with;
-    if (!black) {
-        suit.clear();
-        for (const auto& i : now)
-            if (const int c = cover_of(place_now(i.h)))
-                suit.push_back(i);          // anything that covers something goes into the suit
-            else
-                with.push_back(i);          // everything else (shoes, hat, etc.) goes with it
-        logf("bikini: to be saved:%s", with_places(now).c_str());
-        // No cover check – accept any combination of clothing
-    }
-    if (u.on)  // the old one comes off first
-        g_bikini_on = false, g_bikini_now.store(false);
-    g_suit = suit, g_suit_with = with, u.failed = false;
-    save_active();
-    g_look_now.store(true);
-    say(black ? "The bikini is the black one again." : "Saved: this is what \"in a bikini\" puts on her now.");
-    return true;
 }
 // What a Lucia really wears, once a second and after every change: she is put right where the hook could not.
 void look_at(Ped& p, bool played)
@@ -999,6 +1032,10 @@ void look_at(Ped& p, bool played)
         return;
     }
     p.ours = rule::has(row, g_donor.head) && rule::has(row, g_donor.upper);
+    if (played && g_lower_tag && p.pend < 0 && std::none_of(row.begin(), row.end(), [](const Item& i) { return rule::lower_piece(i.h); })) {
+        lower_tag_off();
+        logf("the women's lower layer: off again (she is covered)");
+    }
     const Item eyes = p.eyes;
     p.eyes = {};
     for (const auto& i : row)
@@ -1018,7 +1055,7 @@ void look_at(Ped& p, bool played)
     }
     const Row base = for_menu(p, played, row);
     const bool dressed = same_pieces(garments(base), garments(row));
-    if (played && dressed && !g_undies.on && !ask(nat::IS_CUTSCENE_PLAYING)) {
+    if (played && dressed && !g_nude.on && !ask(nat::IS_CUTSCENE_PLAYING)) {
         std::string said;
         if (g_learner.observe(row, g_epoch, g_now, g_donor, g_kinds, g_memory, &said)) {
             logf("salon: %s", said.c_str());
@@ -1031,9 +1068,10 @@ void look_at(Ped& p, bool played)
     const Row want = wanted(base);
     if (want.empty())
         return;
-    const bool right = dressed && rule::worn(row, g_donor, g_cfg.rule, g_kinds) && std::all_of(g_memory.look.begin(), g_memory.look.end(), [&](const auto& m) {
-                           return rule::has(row, m.second.h) || !rule::has(want, m.second.h);
-                       });
+    const auto there = [&](const Item& i) { return rule::has(row, i.h) || !rule::has(want, i.h); };
+    const bool right = dressed && rule::worn(row, g_donor, g_cfg.rule, g_kinds) && std::all_of(g_memory.look.begin(), g_memory.look.end(), [&](const auto& m) { return there(m.second); }) &&
+                       std::all_of(g_donor.core.begin(), g_donor.core.end(), there) &&  // a layer of hers switched on goes on too
+                       std::all_of(g_kept.begin(), g_kept.end(), [&](const auto& k) { return given_up(k.h) || there({k.h, k.v}); });
     if (right && !p.redo) {
         p.tries = 0;
         return;
@@ -1056,14 +1094,8 @@ void look_at(Ped& p, bool played)
     const int id = out_for(want);
     if (id < 0)
         return;
-    if (has_bikini(base) && !dressed) {
-        if (!has_bikini(g_outs[id].want)) {
-            g_undies.failed = true;
-            say("The bikini could not be loaded.", 5);
-            return;
-        }
-        g_undies.id = id;
-    }
+    if (g_nude_now.load() && g_nude.on && !dressed)
+        g_nude.id = id;
     ++p.tries;
     p.pend = id, p.pend_at = g_now;
     logf("%p (%s) %s: %s", reinterpret_cast<void*>(p.ptr), played ? "played" : "copy or companion", right ? "gets her skin details" : !dressed ? "changes for the menu" : "is not right", diff(row, want).c_str());
@@ -1243,7 +1275,9 @@ void run()
     read_places(g_kinds);
     menu_tick();
     grab_tick();
+    fetch_tick();
     change_tick();
+    owners::tick();
     complexion_tick();
     jiggle::tick(g_loading);
     hold_donor();

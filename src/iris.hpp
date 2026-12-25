@@ -129,13 +129,14 @@ bool sig(uintptr_t off, std::initializer_list<uint8_t> want)
     unsigned char b[32]{};
     return want.size() <= sizeof b && safe_read(IRIS_AT(off), b, want.size()) && !memcmp(b, want.begin(), want.size());
 }
+bool sig_or_jump(uintptr_t off, std::initializer_list<uint8_t> want) { return sig(off, want) || !detour_of(IRIS_AT(off)).empty(); }  // (another mod's lock)
 bool abi()
 {
     return sig(RVA_LOAD, {0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53, 0x48, 0x81, 0xec, 0x88}) &&
            sig(RVA_FIND, {0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53, 0x80, 0x3d, 0x45, 0x74}) &&
            sig(0x1acd760, {0x56, 0x53, 0x48, 0x83, 0xec, 0x28, 0x48, 0x89, 0xce, 0x48, 0x8d, 0x0d, 0xc8, 0xea, 0xdf, 0x07}) &&
-           sig(cat::RVA_LOCK_FN, {0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xec, 0x28, 0x8b, 0x69, 0x1c, 0x48}) &&
-           sig(cat::RVA_UNLOCK_FN, {0x48, 0x8b, 0x01, 0xff, 0x49, 0x10, 0x75, 0x2a}) &&
+           sig_or_jump(cat::RVA_LOCK_FN, {0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xec, 0x28, 0x8b, 0x69, 0x1c, 0x48}) &&
+           sig_or_jump(cat::RVA_UNLOCK_FN, {0x48, 0x8b, 0x01, 0xff, 0x49, 0x10, 0x75, 0x2a}) &&
            sig(0x3bdd4a0, {0x48, 0x8b, 0x1d, 0xc1, 0x0b, 0x06, 0x06}) &&
            sig(0x4f66acc, {0x80, 0x3d, 0x45, 0x74, 0x33, 0x04, 0x00}) &&
            sig(0x3bdd36a, {0x8b, 0x05, 0x90, 0xfb, 0x6b, 0x05});
@@ -896,6 +897,35 @@ uint32_t place_of(uint32_t h)
     return place;
 }
 bool eye_slot(uint32_t h) { return place_of(h) == FACE_PLACE; }
+// The first value of a property of a piece, inherited from its parent. 0: not in memory, or none.
+uint32_t prop_of(uint32_t h, uint32_t want)
+{
+    cat::Lock lk(IRIS_AT(cat::RVA_LOCK));
+    cat::Cat c;
+    if (!lk.held || !cat::read(c))
+        return 0;
+    for (int depth = 0; depth < 4 && h; ++depth) {
+        const uintptr_t e = cat::find(c, h);
+        uintptr_t props = 0;
+        uint16_t n = 0;
+        uint32_t parent = 0;
+        if (!e || !rd(e + 4, parent) || !rd(e + 0x30, props) || !rd(e + 0x38, n))
+            return 0;
+        for (uint32_t i = 0; props && i < std::min<uint32_t>(n, 64); ++i) {
+            const uintptr_t pr = props + size_t(i) * 0x18;
+            uint32_t key = 0, count = 0, v = 0;
+            uintptr_t vals = 0;
+            if (rd(pr, key) && key == want && rd(pr + 0x0C, count) && count && count < 1000 && rd(pr + 0x10, vals) && vals && rd(vals, v))
+                return v;
+        }
+        h = parent;
+    }
+    return 0;
+}
+// The game's group of a piece: it tells body skin from hair, accessories and clothes (people::GROUP_...).
+uint32_t group_of(uint32_t h) { return prop_of(h, 0x2d497cdb); }
+// The skin layer (skin.hpp) a piece carries.
+uint32_t layer_of(uint32_t h) { return prop_of(h, 0x37192355); }
 struct Source {
     uint32_t item = 0, variant = 0;
     uint64_t map = 0;

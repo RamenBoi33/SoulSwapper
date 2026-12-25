@@ -15,6 +15,11 @@ for folder, _, names in sorted(os.walk(os.path.join(root, "defaults"))):
     for name in sorted(names):
         path = os.path.join(folder, name)
         files.append((path, "soulswapper/" + os.path.relpath(path, os.path.join(root, "defaults")).replace("\\", "/")))
+# Only starter data goes in: never anybody's saved characters, their own women, or what the mod keeps while it runs.
+starter = re.compile(r"soulswapper/((bikinis|body|donor|eyes)\.txt|soulswapper\.ini|default_people/[0-9a-f]{16}-\d+\.txt)")
+personal = [name for _, name in files if name.startswith("soulswapper/") and not starter.fullmatch(name)]
+if personal:
+    sys.exit("NOT MADE: this is not starter data, take it out of defaults: " + ", ".join(personal))
 with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
     for path, name in files:
         info = zipfile.ZipInfo(name, (2026, 1, 1, 0, 0, 0))  # no dates of the computer it was made on

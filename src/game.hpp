@@ -1,6 +1,6 @@
 // The game, build 1.0.2.1: memory, natives, outfits, models, body controls. Included inside soulswapper.cpp's namespace.
 // From Modmee 0.41.1 (functions copied as they are where possible); layouts by KLVS and Z-ROX (GPL-3.0).
-#define SOULSWAPPER_VERSION "0.8.1"
+#define SOULSWAPPER_VERSION "0.9.15"
 
 vise::Host g_host(nullptr);
 std::filesystem::path g_dir;
@@ -87,6 +87,9 @@ std::string detour_of(uintptr_t at)
     }
     return "memory of another mod";
 }
+// The build's own bytes, or another mod's jump in front of them (LarpMoreBetter has a lock of its own there): a call at
+// the same place still does the routine's work. Found and first fixed by albert79711 (pull request 2).
+bool site_or_jump(uintptr_t base, const Site& s) { return site_at(base, s) || !detour_of(base + s.rva).empty(); }
 bool find_image()
 {
     uintptr_t cur = 0x10000;
@@ -98,7 +101,7 @@ bool find_image()
             int32_t at = 0;
             uint32_t pe = 0, size = 0;
             if (rd(b, mz) && mz == 0x5A4D && rd(b + 0x3C, at) && at > 0 && at < 0x1000 && rd(b + at, pe) && pe == 0x4550 && rd(b + at + 80, size) &&
-                size > S_MODEL_REQUEST_RELEASE.rva && site_at(b, S_OUTFIT_LOOKUP) && site_at(b, S_LOCK_ENTER) && site_at(b, S_LOCK_LEAVE)) {
+                size > S_MODEL_REQUEST_RELEASE.rva && site_at(b, S_OUTFIT_LOOKUP) && site_or_jump(b, S_LOCK_ENTER) && site_or_jump(b, S_LOCK_LEAVE)) {
                 g_base = b;
                 logf("game 1.0.2.1 found at %p", reinterpret_cast<void*>(b));
                 return true;
@@ -144,7 +147,7 @@ constexpr uint32_t DOF_BODY = 0x2DEEFADD, INVALID_MODEL = 0x3FFFFF, NO_COLL = 0x
 constexpr uint8_t MODEL_REQUEST_FLAGS_SCRIPT = 6;
 constexpr uint16_t MODEL_REQUEST_INDEX_MASK = 0x3FFF;
 constexpr uintptr_t RVA_CT_SET = 0x078A94D8, RVA_CATALOGUE = 0x0AB566C0;
-constexpr uint64_t CT_WOMEN_LOWER = 0xE70F1EC058679A99ULL;  // left as the game has it
+constexpr uint64_t CT_WOMEN_LOWER = 0xE70F1EC058679A99ULL;  // the women's lower layer: ours only while Lucia wears a vulva
 
 using GtAlloc = void (*)(uint32_t*, uint8_t*, uint8_t);
 using GtOnState = void (*)(uint32_t);
@@ -446,6 +449,7 @@ bool request_raw(uint32_t c)
 
 // Some pieces carry a tag that must be on, or the game leaves them out of an outfit.
 std::vector<uint64_t> g_tags;
+bool g_lower_tag = false;  // CT_WOMEN_LOWER switched on by us (the game's own say when it was on already)
 bool tag_on(uint64_t tag)
 {
     uint32_t n = 0;
@@ -463,16 +467,28 @@ void tag_allow(uint32_t h, uint32_t v)
 {
     const uintptr_t e = reinterpret_cast<uintptr_t (*)(uint32_t, uint32_t, uint32_t)>(g_base + S_CT_PIECE.rva)(h, v, 0);
     uint64_t tag = 0;
-    if (!rd(e + 8, tag) || !tag || tag == CT_WOMEN_LOWER || tag_on(tag))
+    if (!rd(e + 8, tag) || !tag || tag_on(tag) || (tag == CT_WOMEN_LOWER && (g_lower_tag || !rule::lower_piece(h))))
         return;
     reinterpret_cast<void (*)(uint64_t)>(g_base + S_CT_ENABLE.rva)(tag);
+    if (tag == CT_WOMEN_LOWER) {
+        g_lower_tag = true;
+        logf("piece %08x needs the women's lower layer: on while she wears it", h);
+        return;
+    }
     if (std::find(g_tags.begin(), g_tags.end(), tag) == g_tags.end()) {
         g_tags.push_back(tag);
         logf("piece %08x needs tag %016llx: on", h, static_cast<unsigned long long>(tag));
     }
 }
+void lower_tag_off()
+{
+    if (g_lower_tag && tag_on(CT_WOMEN_LOWER))
+        reinterpret_cast<void (*)(uint64_t)>(g_base + S_CT_DISABLE.rva)(CT_WOMEN_LOWER);
+    g_lower_tag = false;
+}
 void tags_off()
 {
+    lower_tag_off();
     for (const uint64_t t : g_tags)
         if (tag_on(t))
             reinterpret_cast<void (*)(uint64_t)>(g_base + S_CT_DISABLE.rva)(t);
@@ -557,10 +573,12 @@ void read_places(rule::Kinds& kinds)
             for (const auto& p : LOOK_PLACES)
                 if (p.place == place && kinds.of(h) < 0 && !rule::clothing(h))
                     kinds.live[h] = p.kind;
+            if (rule::tattoo_place(place) && kinds.of(h) < 0 && !rule::clothing(h))
+                kinds.live[h] = 20;  // a mod's tattoo, or one the tables do not have
         }
     }
     if (at >= n)
-        done = true, logf("the game's catalogue read: %zu more hair, colour, makeup and nail pieces known", kinds.live.size());
+        done = true, logf("the game's catalogue read: %zu more hair, colour, makeup, nail and tattoo pieces known", kinds.live.size());
 }
 
 // ---- Models

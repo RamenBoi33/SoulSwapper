@@ -79,8 +79,8 @@ with open(out+'/data/soulswapper.ini','w',newline='\n') as f:
     f.write('''; Soul Swapper - every setting there is. You can edit this while the game runs (read again within a second).
 ; 1 = on, 0 = off (the game's own Lucia from her next change of clothes)
 enabled = 1
-; 0 = tattoos never show on Lucia, 1 = the game's tattoos show
-tattoos = 0
+; 1 = Lucia's own tattoos do not show (0: they do, from the game's shops or from mods)
+hide_tattoos = 0
 ; pieces you never want on her, by number, separated by commas
 drop =
 
