@@ -70,6 +70,7 @@ normal Lucia** takes everything off.
 
 - **Vanilla first.** Soul Swapper adds to the game's own customization and does not replace it. Hair, makeup,
   clothes and tattoos are still done in the game's shops and salons. Modmee is the one that is meant to do everything.
+- Lucia keeps her own fat and muscle. To use another woman's build instead, switch on **Her build** on that woman's page.
 - Lucia keeps her own tattoos, from the game's shops or from other mods.
 - Another woman's tattoos, clothes and jewellery never come across. Scars and other marks can, under **Other layers** on a woman's page.
 - What you save is in the mod's folder, not in a save game, so it is there in every playthrough.
@@ -132,6 +133,7 @@ You need Visual Studio 2022 with CMake.
 
 - `build-install.bat` builds, tests and installs into `..\plugins`. Close the game first.
 - `sh build.sh` builds and tests only.
+- Pull requests go to the `dev` branch, not to `main`.
 - `python tools\make_release.py` makes the release zip.
 
 No game files are in this source or in the zip. The tables in `src` are lists of the game's own identifiers.

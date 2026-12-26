@@ -233,6 +233,17 @@ int main(int c, char** a)
         p.items.push_back({0xbadc0de2, people::BASE, 0x1b2ae76c}); p.items.push_back({0xbadc0de3, people::BASE, 0xeb4099ee});  // a piercing, a tattoo
         p.items.push_back({0xbadc0de4, people::BASE, 0x9dcafaca}); p.items.push_back({0xbadc0de5, people::BASE, 0});           // moles; a place not known
         auto f1 = people::fit(p, k); OK(f1.no.empty() && f1.marks == 1 && f1.layers == 1);
+        {   // her build: only when it is asked for, and written only when it is on
+            people::Person q = taco;
+            std::erase_if(q.items, [](const auto& i) { return people::build_place(i.place ? i.place : people::known_place(i.h)); });
+            OK(!people::has_build(q));
+            const auto plain = people::fit(q, k).donor.core;
+            for (const uint32_t h : {0x4f4dfe20u, 0x715e8f1fu, 0xba26c63bu, 0xca9a0cefu}) q.items.push_back({h, people::BASE, 0});  // all over, butt, calves, thighs
+            OK(people::has_build(q) && !q.build && people::fit(q, k, true).donor.core.size() == plain.size() + 4 && people::fit(q, k, false).donor.core == plain && people::fit(q, k, false).left.size() == people::fit(q, k, true).left.size() + 4);
+            OK(people::build_place(people::P_BUILD) && !people::build_place(people::P_HEAD) && !people::build_place(people::P_UPPER) && !people::build_place(0) && !people::build_place(0x7bea1930) && !people::build_place(0xe740422f));  // (breasts and the like are proportions)
+            std::ostringstream o; people::write(o, q); OK(o.str().find("build") == std::string::npos);
+            q.build = true; std::ostringstream o2; people::write(o2, q); std::istringstream in2(o2.str()); OK(people::read(in2).build);
+        }
         OK(!has(f1.donor.core, 0xbadc0de1) && !has(f1.donor.core, 0xbadc0de2) && !has(f1.donor.core, 0xbadc0de3) && has(f1.donor.core, 0xbadc0de4) && !has(f1.donor.core, 0xbadc0de5));
         {   // somebody else's tattoos never come across: at any place of a tattoo, whatever the user or an old file switched on
             people::Person q = p; q.layers = true; uint32_t h = 0xbadc1000; int over = 0;

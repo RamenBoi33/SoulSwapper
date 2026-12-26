@@ -7,6 +7,7 @@ constexpr uint32_t PLAIN_HEAD = 0x144e6ee3;
 std::vector<people::Person> g_people;  // [0]: the salon woman of donor.txt, [1]: Lucia herself
 rule::Donor g_salon, g_lucia_own;      // ... as donor.txt has the one, and the game the other
 std::string g_look = "salon", g_shape_of = "salon";  // whose look, whose proportions (Person::file)
+bool g_build = false;                                // the build of whoever she looks like came with the body (people::Person::build)
 std::string g_marks_of, g_tints_of;                  // whose freckles, whose tan and flush; empty: nobody's
 std::unordered_set<uint32_t> g_worn_ever;
 std::string g_say;  // for the menu and the short notices
@@ -89,7 +90,7 @@ void settings_out(std::ostream& f)
     char b[48] = "none";
     if (iris::want >= 0)
         snprintf(b, sizeof b, "%06X", iris::want);
-    f << "look " << g_look << "\nshape " << g_shape_of << "\nmarksof " << (g_marks_of.empty() ? "none" : g_marks_of) << "\ntintsof " << (g_tints_of.empty() ? "none" : g_tints_of) << "\neyes " << b << "\nskin " << skin::g_amount[0] << " " << skin::g_amount[1] << " " << skin::g_amount[2] << "\ncolour "
+    f << "look " << g_look << "\nbuild " << g_build << "\nshape " << g_shape_of << "\nmarksof " << (g_marks_of.empty() ? "none" : g_marks_of) << "\ntintsof " << (g_tints_of.empty() ? "none" : g_tints_of) << "\neyes " << b << "\nskin " << skin::g_amount[0] << " " << skin::g_amount[1] << " " << skin::g_amount[2] << "\ncolour "
       << skin::g_amount[skin::TONE] << " " << skin::g_amount[skin::WARM] << "\nlayers " << skin::g_amount[skin::FLUSH] << " " << skin::g_amount[skin::SPOTS] << "\ncold " << skin::g_amount[skin::COLD] << "\nhue " << skin::g_amount[skin::HUE] << "\n";
     for (int k = 0; k < skin::PICKS; ++k)
         for (int z = 0; z < 3; ++z)
@@ -362,13 +363,24 @@ void use_donor(rule::Donor d, uint32_t kit)
     ++g_rev;
     g_look_now.store(true);
 }
-rule::Donor donor_of(const people::Person& p, std::string* no = nullptr)
+bool brings_build(const people::Person& p)
 {
-    if (p.builtin)
-        return p.plain ? g_lucia_own : g_salon;
+    if (!p.builtin)
+        return people::has_build(p);
+    return !p.plain && std::any_of(g_salon.core.begin(), g_salon.core.end(), [](const auto& i) { return people::build_place(people::known_place(i.h)); });
+}
+// build: the pieces that make Lucia as fat or as slim as they are come too. Without them the game puts Lucia's own back.
+rule::Donor donor_of(const people::Person& p, bool build, std::string* no = nullptr)
+{
+    if (p.builtin) {
+        rule::Donor d = p.plain ? g_lucia_own : g_salon;
+        if (!build && !p.plain)
+            std::erase_if(d.core, [](const auto& i) { return people::build_place(people::known_place(i.h)); });
+        return d;
+    }
     people::Person q = p;
     q.marks = g_marks_of == p.file;  // her freckle pieces go on only with her own head and body
-    const auto f = people::fit(q, g_kinds);
+    const auto f = people::fit(q, g_kinds, build);
     if (no)
         *no = f.no;
     return f.no.empty() ? f.donor : rule::Donor{};
@@ -625,7 +637,7 @@ std::string character_save(const std::string& name, std::string file = "")
     std::sort(g_characters.begin(), g_characters.end(), [](const auto& a, const auto& b) { return a.name < b.name; });
     return file;
 }
-void change_to(const std::string& file);
+void change_to(const std::string& file, int build = -1);
 void set_shape();
 struct Change;
 void character_use(const std::string& file);
@@ -696,10 +708,15 @@ void read_people()  // at the start, after donor.txt and body.txt
     g_sliders.clear(), g_old = {}, g_marks_of.clear(), g_tints_of.clear();
     g_nude_on = false, g_kept.clear();
     bool fresh = false, global = false;  // written by this version; by 0.6: one set of sliders already
-    if (std::ifstream f(people_dir() / L"active.txt"); f)
+    g_build = false;
+    if (std::ifstream f(people_dir() / L"active.txt"); f) {
+        g_build = true;  // till 0.9.15 it always came along: she stays as she was till somebody is put on
         while (std::getline(f, l)) {
             char w[80] = {};
-            if (sscanf(l.c_str(), "look %79s", w) == 1)
+            int on = 0;
+            if (sscanf(l.c_str(), "build %d", &on) == 1)
+                g_build = on != 0;
+            else if (sscanf(l.c_str(), "look %79s", w) == 1)
                 g_look = w;
             else if (sscanf(l.c_str(), "shape %79s", w) == 1)
                 g_shape_of = w;
@@ -714,6 +731,7 @@ void read_people()  // at the start, after donor.txt and body.txt
             else
                 global |= l.rfind("copy ", 0) == 0, settings_in(l);
         }
+    }
     characters_read();
     if (!person(g_shape_of))
         g_shape_of = "salon";
@@ -735,10 +753,10 @@ void read_people()  // at the start, after donor.txt and body.txt
         g_tints_of.clear();
     std::string no = "not in the folder";
     people::Person* p = person(g_look);
-    rule::Donor d = p ? donor_of(*p, &no) : rule::Donor{};
+    rule::Donor d = p ? donor_of(*p, g_build, &no) : rule::Donor{};
     if (!d.ready()) {
         logf("people: %s cannot be used (%s) - the salon woman", g_look.c_str(), no.c_str());
-        g_look = "salon", p = &g_people[0], d = g_salon;
+        g_look = "salon", p = &g_people[0], d = donor_of(*p, g_build);
     }
     use_donor(d, p->outfit);
     wear_skin();
@@ -772,13 +790,14 @@ struct Change {
     uint16_t word = 0;
     IdOut outfit{};
     double since = 0, kit_since = 0, asked = 0;
+    bool build = false;      // their build comes too
     std::string keep_shape;  // whose proportions stay; empty: the new person's go on as well
     // the best so far, when some outfit of theirs does not bring every piece
     bool have = false;
     rule::Donor best;
     size_t best_kit = 0, best_lost = 0;
 } g_change;
-void change_to(const std::string& file)
+void change_to(const std::string& file, int build)  // build: -1: as her switch says
 {
     const people::Person* p = person(file);
     if (!p)
@@ -793,11 +812,11 @@ void change_to(const std::string& file)
         g_hold = NO_COLL, g_model_word = 0, g_hold_next = 0;
         use_donor(g_lucia_own, 0);
         g_have.lost(g_now);
-        g_look = g_shape_of = file;
+        g_look = g_shape_of = file, g_build = false;
         wear_skin(), set_shape(), save_active(), iris::again(1.0);
         return say("Lucia looks like herself now.");
     }
-    g_change.on = true, g_change.file = file, g_change.since = g_now;
+    g_change.on = true, g_change.file = file, g_change.since = g_now, g_change.build = build < 0 ? p->build : build != 0;
     say("Loading " + p->name + "...", 30);
 }
 bool change_ask()  // for the outfit it is at
@@ -829,7 +848,7 @@ void change_done(const rule::Donor& d, size_t kit, size_t lost)
     g_model_word = c.word, g_model_id = c.id, g_model_outfit = c.outfit;
     use_donor(d, c.kits[kit]);
     g_have.lost(g_now), g_have.next = g_now + 1, g_hold_next = 0;
-    g_look = c.file, g_shape_of = c.keep_shape.empty() ? c.file : c.keep_shape;
+    g_look = c.file, g_build = c.build, g_shape_of = c.keep_shape.empty() ? c.file : c.keep_shape;
     wear_skin();
     set_shape();
     g_undoing = true, save_active(), g_undoing = false;  // the end of the change the user asked for: no step of its own
@@ -838,7 +857,7 @@ void change_done(const rule::Donor& d, size_t kit, size_t lost)
     iris::again(1.0);
     std::string left;
     if (!p.builtin)
-        for (const auto& i : people::fit(p, g_kinds).left) {
+        for (const auto& i : people::fit(p, g_kinds, c.build).left) {
             char b[12];
             snprintf(b, sizeof b, " %08x", i.h), left += b;
         }
@@ -893,7 +912,7 @@ void change_tick()
             if (!i.place)
                 i.place = iris::place_of(i.h);
     std::string no;
-    rule::Donor d = donor_of(*p, &no);
+    rule::Donor d = donor_of(*p, c.build, &no);
     if (!d.ready())
         return next(p->name + ": " + (no.empty() ? "cannot be used." : no));
     size_t lost = 0;
@@ -941,6 +960,8 @@ std::string bring_text(const people::Person& p)
     for (int i = 0; i < 4; ++i)
         if (p.bring[i])
             t += (t.empty() ? "" : ", ") + std::string(BRING_NAMES[i]);
+    if (p.bring[0] && p.build && brings_build(p))
+        t += ", build";
     return t.empty() ? "nothing switched on" : t;
 }
 void put_on(const std::string& file)
@@ -956,6 +977,7 @@ void put_on(const std::string& file)
         return say("Nothing of hers is switched on to bring over.");
     const std::string name = p->name, what = bring_text(*p), look = b[0] ? file : g_look;
     const bool pieces = freckle_pieces(g_marks_of, g_look) != freckle_pieces(b[2] ? file : g_marks_of, look);  // do they come or go?
+    const bool build = b[0] ? p->build && brings_build(*p) : g_build;
     if (b[1])
         g_shape_of = file, g_sliders.clear();  // the sliders show hers now
     if (b[2])
@@ -967,8 +989,8 @@ void put_on(const std::string& file)
     }
     bring_skin(*p, b[2], b[3]);
     const std::string shape = g_shape_of;
-    if (look != g_look || pieces) {
-        change_to(look);
+    if (look != g_look || pieces || build != g_build) {
+        change_to(look, build);
         if (g_change.on) {
             g_change.keep_shape = shape;
             return save_active();
@@ -1016,12 +1038,15 @@ bool state_use(std::istream& f, const std::string& name, std::string character)
     std::vector<std::string> lines;
     std::string l, look, shape, marks_of, tints_of;
     bool sources = false, undo = name.empty();
+    int build = 1;  // a character saved till 0.9.15 looks as it did: it always came along
     while (std::getline(f, l) && lines.size() < 600) {
         char w[80] = {};
         if (undo && sscanf(l.c_str(), "character %79s", w) == 1)
             character = w;
         else if (sscanf(l.c_str(), "look %79s", w) == 1)
             look = w;
+        else if (sscanf(l.c_str(), "build %d", &build) == 1)
+            continue;
         else if (sscanf(l.c_str(), "marksof %79s", w) == 1)
             marks_of = strcmp(w, "none") ? w : "", sources = true;
         else if (sscanf(l.c_str(), "tintsof %79s", w) == 1)
@@ -1055,8 +1080,8 @@ bool state_use(std::istream& f, const std::string& name, std::string character)
     g_character = character;
     if (g_kept != kept)
         kept_changed();
-    if (g_look != lp->file || pieces != freckle_pieces(g_marks_of, lp->file) || g_change.on) {
-        change_to(lp->file);
+    if (g_look != lp->file || pieces != freckle_pieces(g_marks_of, lp->file) || (!lp->plain && (build != 0) != g_build) || g_change.on) {
+        change_to(lp->file, build != 0);
         if (g_change.on)
             g_change.keep_shape = sp->file;
     }
@@ -1098,7 +1123,7 @@ void look_again(const std::string& file)
     if (g_look != file)
         return;
     const std::string shape = g_shape_of;
-    change_to(file);
+    change_to(file, g_build);
     if (g_change.on)
         g_change.keep_shape = shape;
     else if (person(shape))

@@ -679,6 +679,8 @@ void menu_rows()
         head("What comes across from her");
         for (int i = 0; i < 4; ++i)
             add(BRING_ROWS[i], A_COPY, "", true, i).tick = p->bring[i];
+        if (brings_build(*p))
+            add("Her build, over Lucia's own fat and muscle", A_COPY, "", true, 4).tick = p->build;
         if (!p->builtin) {
             const auto others = people::other_layers(*p, g_kinds);
             int on = 0;
@@ -967,8 +969,9 @@ void menu_adjust(const MenuRow& r, int dir)
     } else if (r.act == A_SLIDE) {
         const auto& s = people::SLIDERS[r.arg];
         slide_to(s, slider_at(s) + dir * 0.05f);
-    } else if (people::Person* p = person(m.file); r.act == A_COPY && r.arg >= 0 && r.arg < 4 && p) {
-        p->bring[r.arg] = !p->bring[r.arg];  // for the next "Put on Lucia" of hers; nothing changes on Lucia yet
+    } else if (people::Person* p = person(m.file); r.act == A_COPY && r.arg >= 0 && r.arg <= 4 && p) {
+        bool& on = r.arg == 4 ? p->build : p->bring[r.arg];
+        on = !on;  // for the next "Put on Lucia" of hers; nothing changes on Lucia yet
         save_person(*p);
     } else if (r.act == A_OTHER && p) {
         const uint32_t h = static_cast<uint32_t>(r.arg) | static_cast<uint32_t>(r.arg2) << 31;

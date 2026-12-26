@@ -1083,6 +1083,41 @@ int main(int c, char** a)
     keys({VK_ESCAPE}), to(A_OPEN, "salon"), keys({VK_RETURN}), to_arg(A_COPY, 0), keys({VK_RETURN}), to(A_PUT), keys({VK_RETURN});
     OK(g_shape_of == "salon" && g_shape[0x377b0101] == 0.6938f && !g_change.on && g_look == "salon");
     to_arg(A_COPY, 0), keys({VK_RETURN}); OK(person("salon")->bring[0] && slurp(g_dir / "people/salon.txt").find("bring") == std::string::npos);
+    {   // her build has a switch of its own, off at first: Lucia keeps her own fat and muscle
+        constexpr uint32_t ALL = 0xc0177e17, BUTT = 0x715e8f1f, THIGHS = 0xca9a0cef, CALVES = 0xba26c63b;
+        const auto has = [](const rule::Donor& d, uint32_t h) { return rule::has(d.core, h); };
+        const auto s = *person("salon");
+        const auto on = donor_of(s, true), off = donor_of(s, false);
+        OK(!s.build && brings_build(s) && !brings_build(*person("lucia")) && off.ready() && on.core.size() == off.core.size() + 4);
+        for (const uint32_t h : {ALL, BUTT, THIGHS, CALVES}) OK(has(on, h) && !has(off, h));
+        const std::string look = g_look, shape = g_shape_of;
+        const auto person_file = g_dir / "people/salon.txt";
+        const auto act = [] { return slurp(g_dir / "people/active.txt"); };
+        const auto stop = [&] { g_change = {}, g_look = look, g_shape_of = shape; };
+        g_build = false, save_active(); OK(act().find("build 0") != std::string::npos);
+        to_arg(A_COPY, 4); OK(g_menu.rows[g_menu.cur].tick == 0);
+        keys({VK_RETURN}); OK(person("salon")->build && g_menu.rows[g_menu.cur].tick == 1 && slurp(person_file).find("build 1") != std::string::npos && !g_build && !g_change.on);  // for the next "Put on Lucia"
+        put_on("salon"); OK(g_change.on && g_change.build && !g_build && bring_text(*person("salon")).find("build") != std::string::npos);
+        stop(), person("salon")->bring[0] = false, put_on("salon"); OK(!g_change.on);  // without her body nothing of it changes
+        person("salon")->bring[0] = true;
+        // the look says it, not the woman: a character stays as saved, and one of before this version had it always
+        for (const int now : {0, 1})
+            for (const char* line : {"", "build 1\n", "build 0\n"}) {
+                const bool want = line[0] == 0 || line[6] == '1';
+                stop(), g_build = now, person("salon")->build = !want;
+                std::istringstream f(std::string("look salon\n") + line + "shape salon\n" + "marksof " + (g_marks_of.empty() ? "none" : g_marks_of) + "\ntintsof none\n");
+                OK(state_use(f, "Somebody", "") && g_change.on == (want != (now != 0)) && (g_change.on ? g_change.build : g_build) == want);
+            }
+        stop(), person("salon")->build = false, save_person(*person("salon"));
+        // at the start: a folder of 0.9.15 stays as it was, a new one has her own
+        const std::string was = act();
+        const auto start = [&](const std::string& text) { std::ofstream(g_dir / "people/active.txt") << text; read_people(); return rule::has(g_donor.core, ALL); };
+        const auto donor = g_donor;
+        g_donor = donor_of(*person("salon"), true); OK(start("look salon\nshape salon\nmarksof none\ntintsof none\n") && g_build);
+        g_donor = donor; g_donor = donor_of(s, true); OK(!start("look salon\nbuild 0\nshape salon\nmarksof none\ntintsof none\n") && !g_build && g_donor.off.count(ALL));  // and what was on her comes off
+        g_donor = donor_of(*person("salon"), true); std::filesystem::remove(g_dir / "people/active.txt"), read_people(); OK(!g_build && !rule::has(g_donor.core, ALL));
+        g_donor = on; start(was); menu_rows();
+    }
     // what a change does once the pieces are there
     const auto fit = people::fit(*person(taco), g_kinds);
     OK(fit.no.empty());

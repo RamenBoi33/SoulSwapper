@@ -18,6 +18,7 @@
 
 namespace people {
 constexpr uint32_t P_FACE = 0xea24b45e, P_HEAD = 0x378ad10c, P_UPPER = 0x3817131d, P_LOWER = 0x44925bfd, P_TEETH = 0x96edae5c, P_COMMON = 0xf87ba513, P_BROW_COLOUR = 0xbc5d1108;
+constexpr uint32_t P_BUILD = 0x2f4a4518;  // a piece here sets every fat control of the body at once (4f4dfe20: -50 all over, c0177e17: +40)
 constexpr float MIN_STATURE = 1.29f;  // under every size seen on an adult of the game
 constexpr uint32_t BASE = 0x44e21c90;
 
@@ -48,6 +49,7 @@ struct Person {
     bool female = false;                // the game said so when they were saved (people who are not in WOMEN)
     bool builtin = false;               // the salon woman of donor.txt, and Lucia herself
     bool plain = false;                 // Lucia herself
+    bool build = false;                 // her build comes with her head and body: the pieces that set fat and muscle, which are Lucia's own otherwise
     bool bring[4] = {true, true, true, true};  // what of hers comes across with "Put on Lucia": head and body, proportions, freckles, tan
 };
 struct Fit {
@@ -64,6 +66,20 @@ inline const tables::Woman* woman(uint64_t model)
     return it != e && it->model == model ? it : nullptr;
 }
 inline uint32_t known_place(uint32_t h) { return rule::place_of(h); }
+inline int place_kind(uint32_t place);
+// The pieces of a body that only say how fat or muscular it is: the whole-body one, and butt, thighs and calves.
+inline bool build_place(uint32_t place)
+{
+    const uint32_t s = place == P_BUILD ? 0 : shape_layers::slider_at(place);
+    return place == P_BUILD || (s && rule::in(GAME_OWNED, s));
+}
+inline bool has_build(const Person& p)
+{
+    return std::any_of(p.items.begin(), p.items.end(), [](const Piece& i) {
+        const uint32_t place = i.place ? i.place : known_place(i.h);
+        return place_kind(place) == 1 && build_place(place);
+    });
+}
 inline int place_kind(uint32_t place)
 {
     const auto* e = std::end(tables::PLACES);
@@ -145,7 +161,7 @@ inline std::vector<Piece> other_layers(const Person& p, const rule::Kinds& kinds
 // What of their pieces goes on Lucia. Places not known yet are filled in by the caller first (the game knows them while the
 // person is in memory). Clothes, badges, jewellery, hair, makeup, nails, tattoos and body hair never do, except other layers
 // the user switched on for her.
-inline Fit fit(const Person& p, const rule::Kinds& kinds)
+inline Fit fit(const Person& p, const rule::Kinds& kinds, bool build = true)  // build: hers comes too
 {
     Fit f;
     if (f.no = allowed(p); !f.no.empty())
@@ -156,6 +172,10 @@ inline Fit fit(const Person& p, const rule::Kinds& kinds)
     for (const auto& i : p.items) {
         const uint32_t place = i.place ? i.place : known_place(i.h);
         int kind = kind_of(i, place, kinds);
+        if (!build && kind == 1 && build_place(place)) {
+            f.left.push_back({i.h, i.v});
+            continue;
+        }
         if (p.extra.count(i.h) && other_layer(i, kinds, p))
             kind = 1;  // the user's choice
         if (kind == 0 && place)
@@ -258,6 +278,8 @@ inline void write(std::ostream& f, const Person& p)
         f << "female 1\n";
     if (!p.bring[0] || !p.bring[1] || !p.bring[2] || !p.bring[3])
         f << "bring " << p.bring[0] << " " << p.bring[1] << " " << p.bring[2] << " " << p.bring[3] << "\n";
+    if (p.build)
+        f << "build 1\n";
     for (const auto& i : p.items)
         snprintf(b, sizeof b, "item %08x:%08x %08x\n", i.h, i.v, i.place), f << b;
     for (const auto& [id, v] : p.dofs)
@@ -297,6 +319,8 @@ inline Person read(std::istream& f)
                 p.bring[k] = b4[k] != 0;
         else if (sscanf(l.c_str(), "layers %d", &n) == 1)
             p.layers = n != 0;
+        else if (sscanf(l.c_str(), "build %d", &n) == 1)
+            p.build = n != 0;
         else if (sscanf(l.c_str(), "female %d", &n) == 1)
             p.female = n != 0;
         else if (sscanf(l.c_str(), "group %x %x", &a, &b) == 2) {
