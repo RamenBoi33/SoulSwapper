@@ -70,6 +70,8 @@ normal Lucia** takes everything off.
 
 - **Vanilla first.** Soul Swapper adds to the game's own customization and does not replace it. Hair, makeup,
   clothes and tattoos are still done in the game's shops and salons. Modmee is the one that is meant to do everything.
+- **Body skin**, on the Skin tab, swaps a woman's body for the classic, toned or heavy one of the same skin tone. It only shows for
+  women who have one of those bodies.
 - Lucia keeps her own fat and muscle. To use another woman's build instead, switch on **Her build** on that woman's page.
 - Lucia keeps her own tattoos, from the game's shops or from other mods.
 - Another woman's tattoos, clothes and jewellery never come across. Scars and other marks can, under **Other layers** on a woman's page.
@@ -144,7 +146,7 @@ No game files are in this source or in the zip. The tables in `src` are lists of
 
 - Made from **Modmee Character Editor 0.41.1** (GPL-3.0), see `NOTICE.md`.
 - Research, layouts and item tables by **KLVS and Z-ROX** (GPL-3.0-or-later), see `NOTICE-Z-ROX.md`.
-- **albert79711**: LarpMoreBetter support.
+- **albert79711**: LarpMoreBetter support, and the **Body skin** choice (classic, toned, heavy).
 - Wardrobe catalogue from VISE (letilav0, MIT) and Kerosene (ACDevkit, MIT), see `NOTICE-wardrobe.md`.
 - VISE SDK headers by letilav0 (MIT).
 

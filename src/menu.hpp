@@ -756,7 +756,8 @@ void menu_rows()
                 }
             }
             head("Skin texture");
-            add("Body skin", A_BODY_VARIANT, skin::body_name(skin::g_body_variant.load()), true).step = true;
+            if (const people::Person* p = person(g_look); p && !p->builtin && std::any_of(p->items.begin(), p->items.end(), [](const auto& i) { return body_variants::known(i.h); }))  // the others have no such body
+                add("Body skin", A_BODY_VARIANT, skin::body_name(skin::g_body_variant.load()), true).step = true;
             amount("Cellulite", skin::CELLULITE);
             amount("Stretch marks", skin::STRETCH);
             head("Veins");

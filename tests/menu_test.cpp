@@ -1244,9 +1244,18 @@ int main(int c, char** a)
     keys({VK_ESCAPE}), to(A_BODY), keys({VK_RETURN});
     for (int i = 0; i < TABS && g_menu.tab != SKIN_TAB; ++i) keys({VK_TAB});
     to_arg(A_SKIN_SET, skin::TONE); OK(g_menu.page == Page::Sliders && g_menu.tab == SKIN_TAB && g_menu.rows[0].act == A_TAB);
+    const auto has_row = [] { menu_rows(); return std::any_of(g_menu.rows.begin(), g_menu.rows.end(), [](const auto& r) { return r.act == A_BODY_VARIANT; }); };
+    std::string look_was = g_look, seen_known;
+    for (const auto& q : g_people) {  // only where it does something
+        const bool known = !q.builtin && std::any_of(q.items.begin(), q.items.end(), [](const auto& i) { return body_variants::known(i.h); });
+        g_look = q.file; OK(has_row() == known);
+        if (known) seen_known = q.file;
+    }
+    OK(!seen_known.empty()); g_look = seen_known, menu_rows();
     to(A_BODY_VARIANT); OK(g_menu.rows[g_menu.cur].value == "as she is");
     keys({VK_RIGHT, VK_RIGHT}); OK(skin::g_body_variant.load() == 2 && g_menu.rows[g_menu.cur].value == "toned" && slurp(g_dir / "people/active.txt").find("body 2") != std::string::npos);
     keys({VK_LEFT, VK_LEFT}); OK(skin::g_body_variant.load() == 0 && g_menu.rows[g_menu.cur].value == "as she is");
+    g_look = look_was, menu_rows();
     to_arg(A_SKIN_SET, skin::TONE);
     keys({VK_RIGHT, VK_RIGHT, VK_DOWN, VK_RIGHT, VK_DOWN, VK_RIGHT, VK_DOWN, VK_RIGHT, VK_DOWN, VK_RIGHT});  // darker, redder, areola colour, tan strength, the next ready-made tan set
     OK(skin::g_amount[skin::TONE] == 10 && skin::g_amount[skin::HUE] == 5 && skin::g_amount[skin::WARM] == 5 && skin::g_amount[skin::TAN] == 5 && skin::tan_set() == 1 && skin::g_pick[skin::PICK_TAN][1] == skin::TAN_SETS[1][1]);
