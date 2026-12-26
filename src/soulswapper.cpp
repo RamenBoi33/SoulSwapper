@@ -445,7 +445,24 @@ bool given_up(uint32_t h)
     const auto r = g_refused.find(h);
     return r != g_refused.end() && g_now - r->second < 60;
 }
-Row wanted(const Row& game) { return with_kept(rule::dress(game, g_learner.trusted(game, g_epoch, g_donor), g_donor, g_cfg.rule, g_kinds, g_memory)); }
+// Lucia's own shape, the piece the game last had on her. It makes way for a woman's build and for the nude view's undressed
+// skin, and comes back after them. Nothing is made up: a Lucia never seen with one gets none.
+Item g_her_shape{};
+bool nude_skin(uint32_t h);
+Row with_shape(const Row& game, Row r)
+{
+    if (r.empty())
+        return r;
+    for (const auto& i : game)
+        if (rule::body_shape(i.h) && !rule::has(g_donor.core, i.h) && !is_kept(i.h) && !g_donor.off.count(i.h) && !(g_nude.on && nude_skin(i.h)))
+            g_her_shape = i;
+    if (std::any_of(g_kept.begin(), g_kept.end(), [&](const auto& k) { return rule::body_shape(k.h) && rule::has(r, k.h); }))
+        std::erase_if(r, [](const Item& i) { return rule::body_shape(i.h) && !is_kept(i.h); });
+    else if (g_her_shape.h && !g_cfg.rule.drop.count(g_her_shape.h) && !rule::brings_shape(g_donor) && std::none_of(r.begin(), r.end(), [](const Item& i) { return rule::body_shape(i.h); }))
+        r.insert(r.begin(), g_her_shape);
+    return r;
+}
+Row wanted(const Row& game) { return with_shape(game, with_kept(rule::dress(game, g_learner.trusted(game, g_epoch, g_donor), g_donor, g_cfg.rule, g_kinds, g_memory))); }
 
 void keep_photo(int id)
 {
@@ -773,7 +790,7 @@ Hook* g_session = nullptr;
 void session_ends()
 {
     const bool eyes = iris::t.entry != 0;
-    ++g_epoch, g_loading = true, g_nude = {};
+    ++g_epoch, g_loading = true, g_nude = {}, g_her_shape = {};
     iris::reset();
     iris::again(1.5), iris::quiet = g_now + 1.5;
     g_look_now.store(true);
@@ -973,7 +990,7 @@ Row nude(const Row& row)
             r.push_back(i);
     const auto hers = [&](const Item& i) { return !rule::has(LUCIA_BODY, i.h) && !rule::has(LUCIA_OWN, i.h) && !nude_skin(i.h); };
     const bool own_top = skin::g_pick[skin::PICK_AREOLA][1].load() != 0;
-    const bool own_skin = std::any_of(r.begin(), r.end(), [&](const Item& i) { return hers(i) && !is_kept(i.h) && body_skin(i.h); });
+    const bool own_skin = rule::brings_shape(g_donor) || std::any_of(r.begin(), r.end(), [&](const Item& i) { return hers(i) && !is_kept(i.h) && body_skin(i.h); });
     Row add{{anatomy::LUCIA_NIPPLES, 0x44e21c90}, {anatomy::LUCIA_BODY_HAIR, 0x44e21c90}};
     for (size_t k = 0; k < std::size(NUDE_SKIN); ++k) {
         const bool taken = std::any_of(r.begin(), r.end(), [&](const Item& i) { return hers(i) && place_now(i.h) == NUDE_PLACE[k]; });
@@ -981,6 +998,8 @@ Row nude(const Row& row)
             add.push_back(NUDE_SKIN[k]);
     }
     std::erase_if(r, [](const Item& i) { return nude_skin(i.h); });
+    if (rule::has(add, NUDE_SKIN[1].h))  // her undressed shape in place of her dressed one, as the game does it
+        std::erase_if(r, [&](const Item& i) { return rule::body_shape(i.h) && !hers(i); });
     r.insert(r.end(), add.begin(), add.end());
     return r;
 }

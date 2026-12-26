@@ -140,6 +140,12 @@ inline uint32_t place_of(uint32_t h)  // where a piece goes on a body, for the p
     const auto* it = std::lower_bound(std::begin(tables::PIECE_PLACE), e, h, [](const tables::Piece& p, uint32_t x) { return p.h < x; });
     return it != e && it->h == h ? it->place : 0;
 }
+inline bool body_shape(uint32_t h) { return has(BODY_SHAPES, h); }
+// The donor comes with a build of her own (the whole-body fat piece, a pregnant belly): Lucia's shape makes way for it.
+inline bool brings_shape(const Donor& d)
+{
+    return std::any_of(d.core.begin(), d.core.end(), [](const Item& i) { return body_shape(i.h) || place_of(i.h) == 0x2f4a4518; });
+}
 inline bool natural(uint32_t h) { return has(LUCIA_FACE_HAIR, h); }
 // brows, lashes and their colours, anybody's: the game's own say, never the donor's
 inline bool face_hair(uint32_t h) { return natural(h) || has(FACE_HAIR_PLACES, place_of(h)); }
@@ -149,6 +155,8 @@ inline bool unwanted(uint32_t h, const Donor& d, const Settings& s, const Kinds&
         return false;
     if (anatomy_piece(h))  // the rule's own say: only the user's list takes them off
         return s.drop.count(h) > 0;
+    if (body_shape(h) && brings_shape(d) && !has(d.core, h))
+        return true;
     return d.off.count(h) || s.drop.count(h) || (s.hide_tattoos && tattoo(k.of(h)));
 }
 inline bool clothing(uint32_t h) { return in(tables::CLOTHES, h); }
@@ -224,7 +232,7 @@ inline Row compose(const Row& game, bool trusted, const Row& body, const Bare& f
                 continue;
         }
         // her pubic hair is the game's say, like her brows: it stays where the game put it
-        if (!i.h || (!natural(i.h) && !body_hair(i.h) && (unwanted(i.h, d, s, k) || has(d.core, i.h) || has(LUCIA_BODY, i.h) || in(tables::HEADS, i.h) || in(tables::BODY_MESHES, i.h))))
+        if (!i.h || (!natural(i.h) && !body_hair(i.h) && (unwanted(i.h, d, s, k) || has(d.core, i.h) || (has(LUCIA_BODY, i.h) && !body_shape(i.h)) || in(tables::HEADS, i.h) || in(tables::BODY_MESHES, i.h))))
             continue;
         if (!seen.insert(i.h).second)
             continue;

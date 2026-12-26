@@ -171,6 +171,8 @@ int main(int c, char** a)
         Row j = native; j.push_back({0x1ffa54dc, 0x44e21c90}); OK(dress(j, false, d, s, k, m).empty());
         Row c1 = native; c1.push_back({tables::CHILD[0], 0x44e21c90}); OK(dress(c1, false, d, s, k, m).empty());
         Donor child = d; child.core.push_back({tables::CHILD[0], 0x44e21c90}); OK(!child.check().empty());
+        Donor slim = d; std::erase_if(slim.core, [](const Item& i) { return i.h == 0xc0177e17; });  // without her build: Lucia's own shape stays
+        OK(brings_shape(d) && !brings_shape(slim) && has(dress(native, false, slim, s, k, m), 0x0493f95d) && has(own(native, slim, s, k, m), 0x0493f95d));
         OK(!has(dress(native, false, d, s, k, m), 0x0493f95d) && !has(dress(native, false, d, s, k, m), 0x2e50b2e8));
     }
     {   // the bucket: the four people of the test bucket, on Lucia in place of the salon woman and back
@@ -275,7 +277,7 @@ int main(int c, char** a)
         Row a = row("302a68d6 a215192a 6f409e6e 2e50b2e8 5305781b 776b20b8 72c83830 22a15897");
         for (const auto& i : d.core) if (!has(a, i.h)) a.push_back(i);
         const Row wa = dress(a, false, d, s, k, none);
-        OK(all4(wa) && !has(wa, 0x8ee41e40) && worn(wa, d, s, k) && dress(wa, false, d, s, k, none) == wa && wa.size() == a.size() - 1);
+        OK(all4(wa) && !has(wa, 0x8ee41e40) && worn(wa, d, s, k) && dress(wa, false, d, s, k, none) == wa && !has(wa, 0x22a15897) && wa.size() == a.size() - 2);  // (the salon woman's build stands in for Lucia's shape)
         // ... or with a made-up pair in their place: nothing natural comes back, and no lashes of the donor's under them
         Row b = row("302a68d6 a215192a 6f409e6e a211f099 18c412d7 22a15897");
         for (const auto& i : d.core) if (!has(b, i.h) && !has(FOUR, i.h)) b.push_back(i);

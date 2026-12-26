@@ -6,6 +6,9 @@ inline constexpr uint32_t LUCIA_BODY[] = {0xadb206b7,0x9b098d4e,0x144e6ee3,0x9a2
 // Her own whole head, face, skin and body as the game dresses her (fresh game, without the tattoo layer): what she gets while the
 // donor's pieces are out of memory and the game's outfit has no whole body of its own.
 inline constexpr uint32_t LUCIA_OWN[] = {0x2e50b2e8,0x5305781b,0xadb206b7,0x9b098d4e,0x144e6ee3,0x9a20772d,0x07d27af3,0x492eee75,0x776b20b8,0x72c83830};
+// The pieces at place 1e047664: how fat or slim a body is, as the game has it. Lucia always wears one of the game's choosing (9d40f390
+// or 0493f95d dressed, 22a15897 in the shower), and without it her fat is 0. 0.9.16 and before took the first two off her.
+inline constexpr uint32_t BODY_SHAPES[] = {0x01b58f25,0x0493f95d,0x154286cd,0x22a15897,0x29a6278b,0x3d95302f,0x4515b980,0x4eec8703,0x4f23a9d1,0x595dfcfc,0x60b2aa8f,0x7a9cf563,0x8595c4c1,0x9d40f390,0xac77002e,0xbe097ca3,0xbe8672b5,0xc7ac1e45,0xc91ce06d,0xd3dd051d,0xd6304f1e,0xd88fe72d,0xdd206574,0xe3213548,0xf8be3faf};
 inline constexpr uint32_t LUCIA_WHOLE[] = {0x9b098d4e,0x144e6ee3,0x492eee75,0x07d27af3};  // face, head, upper, lower
 // Her natural brows, lashes, brow colour and lash colour. The game's own, like her hair: they stay as the game has them, and
 // a made-up pair from the salon (kinds 15 and 16) stands in for all four.

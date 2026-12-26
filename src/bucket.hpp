@@ -369,7 +369,7 @@ bool brings_build(const people::Person& p)
         return people::has_build(p);
     return !p.plain && std::any_of(g_salon.core.begin(), g_salon.core.end(), [](const auto& i) { return people::build_place(people::known_place(i.h)); });
 }
-// build: the pieces that make Lucia as fat or as slim as they are come too. Without them the game puts Lucia's own back.
+// build: the pieces that make Lucia as fat or as slim as they are come too. Without them her own shape piece does (rule::body_shape).
 rule::Donor donor_of(const people::Person& p, bool build, std::string* no = nullptr)
 {
     if (p.builtin) {

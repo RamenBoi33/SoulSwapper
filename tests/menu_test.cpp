@@ -414,7 +414,7 @@ void tab_checks(const std::filesystem::path& out)
     OK(g_donor.ready() && g_donor.off.count(g_salon.head) && !g_worn_ever.count(PLAIN_HEAD));
     hold_donor(); OK(g_have.ready && donor_here());
     const Row want = wanted({{g_salon.head, 1}, {0x0493f95d, 1}, {0x02b84ee7, 0x44e21c90}});
-    OK(rule::has(want, PLAIN_HEAD) && rule::has(want, 0x492eee75) && !rule::has(want, g_salon.head) && !rule::has(want, 0x0493f95d));
+    OK(rule::has(want, PLAIN_HEAD) && rule::has(want, 0x492eee75) && !rule::has(want, g_salon.head) && rule::has(want, 0x0493f95d));  // her shape stays: it is how fat she is
     picture((out / "menu_main.txt").string().c_str());
     g_look = "x", g_donor = g_salon, read_people(), set_shape(); OK(g_look == "lucia" && g_plain);  // the next start of the game
     use_donor(g_salon, 2), g_look = g_shape_of = "salon", set_shape(), save_active(); OK(!g_plain && !g_shape.empty());
@@ -594,8 +594,60 @@ void others_checks()
     undo(); OK(g_say == "Nothing to undo." && skin::g_amount[skin::SPOTS] == was);
     g_now += 5;
 }
+void shape_checks()  // Lucia's own fat (0.9.16: gone when dressed, there when bare)
+{
+    const auto donor = g_donor;
+    uint32_t coat = tables::CLOTHES[0];
+    const uint32_t own = 0x9d40f390, first = 0x0493f95d, shower = 0x22a15897, build = 0xc0177e17, belly = 0xc91ce06d;
+    const auto shapes = [](const Row& r) { return std::count_if(r.begin(), r.end(), [](const Item& i) { return rule::body_shape(i.h); }); };
+    const auto strip = [&] { std::erase_if(g_donor.core, [](const Item& i) { return rule::body_shape(i.h) || i.h == 0xc0177e17u; }); };
+    const Item head{g_donor.head, 1}, c{coat, 2};
+    g_nude = {}, g_nude_now = false, g_her_shape = {}, strip();
+    g_donor.off.erase(build), g_donor.off.erase(belly);
+    OK(shapes(wanted({head, c})) == 0);  // never seen with one: nothing made up
+    for (const uint32_t s : {own, first, shower}) {
+        const Row w = wanted({head, c, {s, people::BASE}});
+        OK(rule::has(w, s) && shapes(w) == 1 && rule::has(w, coat) && same_pieces(wanted(w), w));
+    }
+    const Row w = wanted({head, c, {own, people::BASE}});
+    // the nude view: her undressed shape alone, then her dressed one again
+    Ped p; p.ptr = 78, p.on = -1, g_nude_now = true;
+    const Row bare = wanted(for_menu(p, true, w));
+    OK(g_nude.on && rule::has(bare, shower) && shapes(bare) == 1 && !rule::has(bare, coat));
+    g_nude.id = 5, p.on = 5;
+    OK(same_pieces(wanted(for_menu(p, true, bare)), bare));
+    g_nude_now = false;
+    const Row back = wanted(for_menu(p, true, bare));
+    OK(rule::has(back, own) && shapes(back) == 1 && rule::has(back, coat) && same_pieces(back, w));
+    p.on = 6; OK(for_menu(p, true, back) == back && !g_nude.on);
+    // a game that dresses her in the undressed shape itself keeps that one through the view
+    const Row s = wanted({head, c, {shower, people::BASE}});
+    p.on = -1, g_nude_now = true;
+    const Row sb = wanted(for_menu(p, true, s)); OK(shapes(sb) == 1 && rule::has(sb, shower));
+    g_nude.id = 5, p.on = 5, g_nude_now = false;
+    OK(same_pieces(wanted(for_menu(p, true, sb)), s));
+    g_nude = {};
+    // "Her build": the woman's instead of Lucia's, and Lucia's again when it is switched off
+    wanted(w);
+    for (const uint32_t theirs : {build, belly}) {
+        g_donor.core.push_back({theirs, people::BASE});
+        const Row on = wanted(w);
+        OK(rule::has(on, theirs) && !rule::has(on, own) && !rule::worn(w, g_donor, g_cfg.rule, g_kinds) && rule::worn(on, g_donor, g_cfg.rule, g_kinds));
+        g_donor.core.pop_back(), g_donor.off.insert(theirs);
+        const Row off = wanted(on);
+        OK(rule::has(off, own) && !rule::has(off, theirs) && shapes(off) == 1);
+        g_donor.off.erase(theirs);
+    }
+    g_cfg.rule.drop.insert(own); OK(shapes(wanted(w)) == 0); g_cfg.rule.drop.erase(own);  // the user's list still rules
+    g_lucia_own.off.clear(), use_donor(g_lucia_own, 0);  // and on Lucia herself
+    OK(rule::has(wanted({{PLAIN_HEAD, 1}, c, {own, people::BASE}}), own));
+    g_her_shape = {}, use_donor(donor, g_kit);
+}
 void nude_checks()
 {
+    const auto with_build = g_donor;
+    OK(rule::brings_shape(g_donor) && !rule::has(nude({{g_donor.head, 1}}), NUDE_SKIN[1].h));  // a build of her own: not Lucia's undressed shape
+    std::erase_if(g_donor.core, [](const Item& i) { return i.h == 0xc0177e17u; });
     uint32_t coat = 0, boots = 0;
     for (const uint32_t h : tables::CLOTHES) { if (!coat) coat = h; else if (!boots) { boots = h; break; } }
     const Item head{g_donor.head, 1}, c{coat, 2}, b{boots, 3};
@@ -688,7 +740,7 @@ void nude_checks()
     r.rdx = 4, session_cb(&r); OK(g_epoch == 4);
     r.rdx = 8, session_cb(&r); OK(g_epoch == 5 && g_loading && !g_nude.on && iris::quiet > g_now && !g_faults);
     OK(TryAcquireSRWLockExclusive(&g_mx)); ReleaseSRWLockExclusive(&g_mx);
-    g_base = 0, g_loading = false;
+    g_base = 0, g_loading = false, g_donor = with_build;
 }
 // A made-up game image: at the places of the functions the mod calls there are jumps to ours.
 struct FakeGame {
@@ -1245,6 +1297,7 @@ int main(int c, char** a)
     skin_checks();
     mouse_checks(out);
     tab_checks(out);
+    shape_checks();
     nude_checks();
     character_checks(out);
     owners_checks();
