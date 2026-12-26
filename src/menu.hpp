@@ -59,7 +59,7 @@ enum Act {
     A_NONE, A_ADD, A_PEOPLE, A_OPEN, A_BODY, A_EYES, A_PUT, A_COPY, A_RENAME, A_REMOVE, A_SLIDE, A_SLIDE_CLEAR, A_TAB_CLEAR, A_BOUNCE, A_BOUNCE_CLEAR,
     A_MIX, A_EYES_ON, A_EYES_OFF, A_PRESET, A_EYE_SAVE, A_EYE_USE, A_EYE_RENAME, A_EYE_REMOVE, A_SKIN, A_SKIN_SET, A_SKIN_CLEAR, A_PICK, A_TAN_SHAPE, A_VEIN_KIND, A_NUDE,
     A_CHARS, A_CHAR_NEW, A_CHAR_OPEN, A_CHAR_USE, A_CHAR_OVER, A_CHAR_RENAME, A_CHAR_REMOVE, A_TRY, A_CAM_RESET, A_TAB, A_RESET, A_BACK,
-    A_OTHERS, A_OTHER, A_UNDO, A_FIND, A_FETCH, A_FIELD, A_FOLD
+    A_OTHERS, A_OTHER, A_UNDO, A_FIND, A_FETCH, A_FIELD, A_FOLD, A_BODY_VARIANT
 };
 struct Preset {
     const char* name;
@@ -756,6 +756,7 @@ void menu_rows()
                 }
             }
             head("Skin texture");
+            add("Body skin", A_BODY_VARIANT, skin::body_name(skin::g_body_variant.load()), true).step = true;
             amount("Cellulite", skin::CELLULITE);
             amount("Stretch marks", skin::STRETCH);
             head("Veins");
@@ -963,6 +964,14 @@ void menu_adjust(const MenuRow& r, int dir)
         save_active();
     } else if (r.act == A_TAB) {
         m.tab = (m.tab + dir + TABS) % TABS, m.top = 0;
+    } else if (r.act == A_BODY_VARIANT) {
+        const int was = skin::g_body_variant.load();
+        skin::body_variant((was + (dir < 0 ? 3 : 1)) % 4);
+        if (skin::g_body_variant.load() != was) {
+            save_active();
+            if (const people::Person* cur = person(g_look); cur && !cur->builtin)
+                look_again(cur->file);
+        }
     } else if (r.act == A_NUDE) {
         g_nude_on = !g_nude_on;
         save_active();
@@ -1094,8 +1103,14 @@ void menu_enter(const MenuRow& r)
     case A_SKIN_CLEAR:
         if (!twice(A_SKIN_CLEAR))
             break;
-        skin_back(skin_own());
-        save_active();
+        {
+            const int was_body = skin::g_body_variant.load();
+            skin_back(skin_own());
+            save_active();
+            if (skin::g_body_variant.load() != was_body)
+                if (const people::Person* cur = person(g_look); cur && !cur->builtin)
+                    look_again(cur->file);
+        }
         break;
     case A_TAB:
     case A_TAN_SHAPE:
@@ -1103,6 +1118,7 @@ void menu_enter(const MenuRow& r)
     case A_PICK:
     case A_NUDE:
     case A_COPY: menu_adjust(r, 1); break;
+    case A_BODY_VARIANT: menu_adjust(r, 1); break;
     case A_OTHER: menu_adjust(r, 1); break;
     case A_OTHERS: menu_go(Page::Others, r.file); break;
     case A_UNDO: undo(); break;

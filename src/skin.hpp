@@ -69,6 +69,7 @@ struct World {
 } g_world;
 
 std::atomic<int> g_amount[COUNT]{};  // 0..100, the colour's two -100..100
+std::atomic<int> g_body_variant{0};  // 0 as she is, 1 classic, 2 toned, 3 heavy: body skin normal variant, same tone
 std::atomic<int> g_tan{0};           // which of TAN_SETS was last asked for
 // What the user chose of the game's own, by sort (PICK_TAN...) and zone: a layer's number, 0 none.
 enum { PICK_TAN, PICK_FLUSH, PICK_SPOTS, PICK_AREOLA, PICK_MARK, PICKS };  // (saved by number: new ones go last)
@@ -604,13 +605,20 @@ bool g_dirty = false;
 uint32_t g_told = 0, g_told_hers = 0;
 bool any()
 {
-    return std::any_of(std::begin(g_amount), std::end(g_amount), [](const auto& a) { return a.load() != 0; });
+    return g_body_variant.load() != 0 || std::any_of(std::begin(g_amount), std::end(g_amount), [](const auto& a) { return a.load() != 0; });
 }
+const char* body_name(int n) { return body_variants::NAMES[std::clamp(n, 0, 3)]; }
 void changed(double after = 0.6) { g_dirty = true, g_settle = g_now + after, g_note.clear(); }
 void set(int what, int v)
 {
     v = std::clamp(v, two_way(what) ? -100 : 0, 100);
     if (g_amount[what].exchange(v) != v)
+        changed();
+}
+void body_variant(int n)
+{
+    n = std::clamp(n, 0, 3);
+    if (g_body_variant.exchange(n) != n)
         changed();
 }
 // A layer of the game's for one zone; 0: none. One that is not in the lists is refused.

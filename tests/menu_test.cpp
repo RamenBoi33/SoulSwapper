@@ -1244,6 +1244,10 @@ int main(int c, char** a)
     keys({VK_ESCAPE}), to(A_BODY), keys({VK_RETURN});
     for (int i = 0; i < TABS && g_menu.tab != SKIN_TAB; ++i) keys({VK_TAB});
     to_arg(A_SKIN_SET, skin::TONE); OK(g_menu.page == Page::Sliders && g_menu.tab == SKIN_TAB && g_menu.rows[0].act == A_TAB);
+    to(A_BODY_VARIANT); OK(g_menu.rows[g_menu.cur].value == "as she is");
+    keys({VK_RIGHT, VK_RIGHT}); OK(skin::g_body_variant.load() == 2 && g_menu.rows[g_menu.cur].value == "toned" && slurp(g_dir / "people/active.txt").find("body 2") != std::string::npos);
+    keys({VK_LEFT, VK_LEFT}); OK(skin::g_body_variant.load() == 0 && g_menu.rows[g_menu.cur].value == "as she is");
+    to_arg(A_SKIN_SET, skin::TONE);
     keys({VK_RIGHT, VK_RIGHT, VK_DOWN, VK_RIGHT, VK_DOWN, VK_RIGHT, VK_DOWN, VK_RIGHT, VK_DOWN, VK_RIGHT});  // darker, redder, areola colour, tan strength, the next ready-made tan set
     OK(skin::g_amount[skin::TONE] == 10 && skin::g_amount[skin::HUE] == 5 && skin::g_amount[skin::WARM] == 5 && skin::g_amount[skin::TAN] == 5 && skin::tan_set() == 1 && skin::g_pick[skin::PICK_TAN][1] == skin::TAN_SETS[1][1]);
     keys({VK_DOWN, VK_RIGHT}); OK(g_menu.rows[g_menu.cur].act == A_PICK && skin::tan_set() != 1 && skin::g_pick[skin::PICK_TAN][0] && g_menu.rows[g_menu.cur - 1].value == "your own mix");
