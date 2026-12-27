@@ -1,6 +1,6 @@
 // The game, build 1.0.2.1: memory, natives, outfits, models, body controls. Included inside soulswapper.cpp's namespace.
 // From Modmee 0.41.1 (functions copied as they are where possible); layouts by KLVS and Z-ROX (GPL-3.0).
-#define SOULSWAPPER_VERSION "0.9.17"
+#define SOULSWAPPER_VERSION "0.9.22"
 
 vise::Host g_host(nullptr);
 std::filesystem::path g_dir;
@@ -647,13 +647,14 @@ void release_model(uint16_t& word)
 }
 
 // ---- People
+constexpr uint64_t LUCIA_MODEL = 0x6B13B6B43F959856ull;  // the story's
 uintptr_t g_lucia[2] = {};  // her model records: the story's, and "player_lucia"
 bool find_lucia()
 {
     const auto arch = reinterpret_cast<uintptr_t (*)(uint64_t, uint32_t*, uint8_t)>(g_base + S_ARCHETYPE_FROM_HASH.rva);
     uint32_t id = 0;
     g_lucia[1] = arch(vise::game::model_hash64("player_lucia"), &id, 0);
-    g_lucia[0] = arch(0x6B13B6B43F959856ULL, &id, 0);
+    g_lucia[0] = arch(LUCIA_MODEL, &id, 0);
     return g_lucia[0] != 0;
 }
 bool is_lucia(uintptr_t ped)
@@ -694,9 +695,16 @@ bool ped_live(uintptr_t ped)
     uint32_t st = 0;
     return rd(raw.slots + (ped - raw.storage) / raw.stride * 4, st) && (st & raw.mask) == raw.mask;
 }
-std::vector<uintptr_t> live_peds()
+// Who is in the world, each with the state of the slot: it counts up whenever the slot goes to somebody else. The game fills
+// a slot again within a moment (to make room for a person we ask for it sends one away, and ours gets that very slot).
+struct InSlot {
+    uintptr_t ped;
+    uint32_t state;
+    bool operator==(const InSlot&) const = default;
+};
+std::vector<InSlot> ped_slots()
 {
-    std::vector<uintptr_t> out;
+    std::vector<InSlot> out;
     uintptr_t pp = 0;
     RawPool raw{};
     if (!rd(g_base + RVA_PED_POOL, pp) || !rd(pp, raw) || raw.storage < 0x10000 || raw.slots < 0x10000 || raw.stride < 0x40 || raw.stride > 0x4000 || !raw.capacity ||
@@ -707,7 +715,22 @@ std::vector<uintptr_t> live_peds()
         return out;
     for (size_t i = 0; i < st.size(); ++i)
         if ((st[i] & raw.mask) == raw.mask)
-            out.push_back(raw.storage + i * raw.stride);
+            out.push_back({raw.storage + i * raw.stride, st[i]});
+    return out;
+}
+std::vector<uintptr_t> live_peds()
+{
+    std::vector<uintptr_t> out;
+    for (const InSlot& s : ped_slots())
+        out.push_back(s.ped);
+    return out;
+}
+std::vector<uintptr_t> came_since(const std::vector<InSlot>& before)
+{
+    std::vector<uintptr_t> out;
+    for (const InSlot& s : ped_slots())
+        if (std::find(before.begin(), before.end(), s) == before.end())
+            out.push_back(s.ped);
     return out;
 }
 vise::NativeHandle entity_guid(uintptr_t ent)

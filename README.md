@@ -70,9 +70,12 @@ normal Lucia** takes everything off.
 
 - **Vanilla first.** Soul Swapper adds to the game's own customization and does not replace it. Hair, makeup,
   clothes and tattoos are still done in the game's shops and salons. Modmee is the one that is meant to do everything.
-- **Body skin**, on the Skin tab, swaps a woman's body for the classic, toned or heavy one of the same skin tone. It only shows for
-  women who have one of those bodies.
+- **Body skin**, on the Skin tab, swaps a woman's body for the classic, toned or heavy one of the same skin tone. A few bodies in
+  the game, Lucia's own among them, come in one kind only; the row says so.
 - Lucia keeps her own fat and muscle. To use another woman's build instead, switch on **Her build** on that woman's page.
+- While a woman is on Lucia, the switches on that woman's page work at once: off gives Lucia her own back.
+- **Use Lucia's weight and muscle**, on the first page, goes over every woman, saved character and fat or muscle slider at once.
+  Switch it off and they are all as they were.
 - Lucia keeps her own tattoos, from the game's shops or from other mods.
 - Another woman's tattoos, clothes and jewellery never come across. Scars and other marks can, under **Other layers** on a woman's page.
 - What you save is in the mod's folder, not in a save game, so it is there in every playthrough.

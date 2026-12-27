@@ -1,7 +1,7 @@
 // Bounce: Lucia's breast and butt bones follow her body on a damped spring. Each time the game poses her skeleton, the
 // bone's place given by the animation is the spring's target; the bone lags behind it and swings back. The offset is written
-// on top of the game's own value, so animations and body sliders keep working. 0: the game's own motion, and then nothing
-// of this touches the game at all (the jump at the pose routine goes in only when a bounce is first turned on).
+// on top of the game's own value, so animations and body sliders keep working. 0: the game's own motion.
+// The jump at the pose routine goes in with a bounce, or with proportions of ours: shapes_while_paused() needs it.
 // Only the played character is touched, and only when that is Lucia. From Modmee 0.41.1's jiggle.inc and posehook.inc
 // (the spring, the stub after the pose routine, the skeleton's layout: KLVS and Z-ROX). Included inside soulswapper.cpp.
 // SPDX-License-Identifier: GPL-3.0-or-later
@@ -159,6 +159,7 @@ void pose_cb(uintptr_t skel)
         g_live.store(nullptr, std::memory_order_release);
         g_faults.fetch_add(1, std::memory_order_relaxed);
     }
+    shapes_while_paused();
 }
 
 // The stub for a routine we come after: it runs the routine, then calls us with the routine's first argument (the skeleton),
@@ -194,6 +195,16 @@ void build_after(Hook* h, uintptr_t target, size_t length)
     h->rf.BeginAddress = static_cast<DWORD>(reinterpret_cast<uintptr_t>(h->stub) - base);
     h->rf.EndAddress = static_cast<DWORD>(reinterpret_cast<uintptr_t>(p) - base);
     h->rf.UnwindData = static_cast<DWORD>(reinterpret_cast<uintptr_t>(h->unwind) - base);
+}
+
+// The jump after the pose routine, once. Why not, if it cannot be.
+std::string pose_hook()
+{
+    if (!g_pose || !g_pose->installed)
+        if (const std::string why = hook_put(g_pose, S_SKEL_POSE, "SOULSWAPPER_POSE", &build_after); !why.empty())
+            return why;
+    InterlockedExchangePointer(&g_pose->cb, reinterpret_cast<void*>(&pose_cb));
+    return {};
 }
 
 // ---- Her skeleton
@@ -317,7 +328,7 @@ void bind(const Skel& s, bool say)
             g_note = "Bounce: this game build's routines are not the ones known.";
             return off("the skeleton routines are not what this build expects");
         }
-        if (const std::string why = hook_put(g_pose, S_SKEL_POSE, "SOULSWAPPER_POSE", &build_after); !why.empty()) {
+        if (const std::string why = pose_hook(); !why.empty()) {
             g_note = "Bounce cannot go on: " + why + ".";
             logf("bounce: cannot be applied - %s", why.c_str());
             return off(nullptr);

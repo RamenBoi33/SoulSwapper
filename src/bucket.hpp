@@ -267,8 +267,9 @@ void save_active()
     if (text != g_said)
         g_said_at = g_now;
     g_said = text;
-    write_file(people_dir() / L"active.txt", [&](std::ostream& f) { f << text << "nude " << (g_nude_on ? 1 : 0) << "\n"; });  // (the nude view is no step of undo)
+    write_file(people_dir() / L"active.txt", [&](std::ostream& f) { f << text << "nude " << (g_nude_on ? 1 : 0) << "\nownweight " << (g_own_weight ? 1 : 0) << "\n"; });  // (these two are no step of undo, and no part of a character)
 }
+bool own_weight(uint32_t control) { return g_own_weight && rule::in(GAME_OWNED, control); }  // a fat or muscle slider that waits for the switch
 // What is written on her: the person's proportions with the user's sliders over them. A control that is no longer in either
 // goes back to what the game had there.
 void set_shape()
@@ -284,7 +285,8 @@ void set_shape()
         for (const auto& [id, v] : g_cfg.sliders)
             shape[id] = v, g_mine.insert(id);
     for (const auto& [id, v] : g_sliders)
-        shape[id] = v, g_mine.insert(id);
+        if (!own_weight(id))
+            shape[id] = v, g_mine.insert(id);
     for (const auto& [id, v] : g_shape)
         if (!shape.count(id))
             g_back_to.insert(id);
@@ -327,7 +329,8 @@ void kept_off()  // after g_donor or g_kept changed
         g_worn_ever.insert(k.h);
     people::take_off_others(g_donor, g_worn_ever, g_salon.off);
     for (const auto& k : g_kept)
-        g_donor.off.erase(k.h);
+        if (!muted(k))
+            g_donor.off.erase(k.h);
     if (g_worn_ever.size() != before)
         write_worn();
 }
@@ -372,16 +375,33 @@ bool brings_build(const people::Person& p)
         return people::has_build(p);
     return !p.plain && std::any_of(g_salon.core.begin(), g_salon.core.end(), [](const auto& i) { return people::build_place(people::known_place(i.h)); });
 }
+bool body_choice(const people::Person& p)  // her body is one of those that come in three kinds
+{
+    const auto any = [](const auto& row) { return std::any_of(row.begin(), row.end(), [](const auto& i) { return body_variants::known(i.h); }); };
+    return p.builtin ? !p.plain && any(g_salon.core) : any(p.items);
+}
 // build: the pieces that make Lucia as fat or as slim as they are come too. Without them her own shape piece does (rule::body_shape).
 rule::Donor donor_of(const people::Person& p, bool build, std::string* no = nullptr)
 {
+    build = build && !g_own_weight;
     if (p.builtin) {
         rule::Donor d = p.plain ? g_lucia_own : g_salon;
-        if (!build && !p.plain)
+        if (p.plain)
+            return d;
+        if (!build)
             std::erase_if(d.core, [](const auto& i) { return people::build_place(people::known_place(i.h)); });
+        if (const int body = skin::g_body_variant.load()) {
+            for (auto& i : d.core)
+                i.h = body_variants::shape_of(i.h, body - 1);
+            d.check();
+        }
         return d;
     }
     people::Person q = p;
+    if (g_own_weight)
+        for (const auto& i : p.items)
+            if (people::build_place(i.place ? i.place : people::known_place(i.h)))
+                q.extra.erase(i.h);
     q.marks = g_marks_of == p.file;  // her freckle pieces go on only with her own head and body
     const auto f = people::fit(q, g_kinds, build, skin::g_body_variant.load());
     if (no)
@@ -716,11 +736,10 @@ void read_people()  // at the start, after donor.txt and body.txt
     skin::g_body_variant.store(0);
     skin::tan_shape(0);
     g_sliders.clear(), g_old = {}, g_marks_of.clear(), g_tints_of.clear();
-    g_nude_on = false, g_kept.clear();
+    g_nude_on = false, g_own_weight = false, g_kept.clear();
     bool fresh = false, global = false;  // written by this version; by 0.6: one set of sliders already
-    g_build = false;
+    g_build = false;  // a folder of 0.9.15 and before has no such line: Lucia gets her own fat and muscle back with the update
     if (std::ifstream f(people_dir() / L"active.txt"); f) {
-        g_build = true;  // till 0.9.15 it always came along: she stays as she was till somebody is put on
         while (std::getline(f, l)) {
             char w[80] = {};
             int on = 0;
@@ -738,6 +757,8 @@ void read_people()  // at the start, after donor.txt and body.txt
                 g_character = w;
             else if (l.rfind("nude ", 0) == 0)
                 g_nude_on = l == "nude 1";
+            else if (sscanf(l.c_str(), "ownweight %d", &on) == 1)
+                g_own_weight = on != 0;
             else
                 global |= l.rfind("copy ", 0) == 0, settings_in(l);
         }
@@ -828,6 +849,31 @@ void change_to(const std::string& file, int build)  // build: -1: as her switch 
     }
     g_change.on = true, g_change.file = file, g_change.since = g_now, g_change.build = build < 0 ? p->build : build != 0;
     say("Loading " + p->name + "...", 30);
+}
+// A piece the game does not take. When it is a body skin the user chose, a woman who has it is asked for; one that does not come
+// in ten seconds is given up, and she keeps her own.
+enum class Body { Other, Wait, Lost };
+Body body_wait(uint32_t h)
+{
+    static uint32_t what = 0;
+    static double since = 0, last = -1e9;
+    if (!skin::g_body_variant.load() || !body_variants::known(h))
+        return Body::Other;
+    if (h != what || g_now - last > 2)
+        what = h, since = g_now;
+    last = g_now;
+    if (g_now - since < 10)
+        return owners::need(h, true), Body::Wait;
+    what = 0;
+    logf("body skin: %08x could not be had - her own instead", h);
+    skin::body_variant(0), save_active();
+    say("That body skin could not be loaded: she keeps her own.", 6);
+    return Body::Lost;
+}
+void body_missing(uint32_t h)  // ... of the one who is on Lucia (after a load)
+{
+    if (const people::Person* p = person(g_look); body_wait(h) == Body::Lost && p)
+        use_donor(donor_of(*p, g_build), g_kit);
 }
 bool change_ask()  // for the outfit it is at
 {
@@ -933,6 +979,9 @@ void change_tick()
         if (bad == -1)
             break;
         const uint32_t h = bad >= 0 ? d.core[bad].h : 0;
+        if (bad >= 0)
+            if (const Body b = body_wait(h); b != Body::Other)
+                return;  // looked at again: it is there by then, or her own body is taken
         if (bad < 0 || h == d.head || h == d.upper || h == d.lower || h == d.face) {
             if (bad >= 0)
                 logf("people: %s: the game does not take %08x with outfit %08x", c.file.c_str(), h, c.kits[c.kit]);
@@ -970,7 +1019,7 @@ std::string bring_text(const people::Person& p)
     for (int i = 0; i < 4; ++i)
         if (p.bring[i])
             t += (t.empty() ? "" : ", ") + std::string(BRING_NAMES[i]);
-    if (p.bring[0] && p.build && brings_build(p))
+    if (p.bring[0] && p.build && !g_own_weight && brings_build(p))
         t += ", build";
     return t.empty() ? "nothing switched on" : t;
 }
@@ -1048,7 +1097,7 @@ bool state_use(std::istream& f, const std::string& name, std::string character)
     std::vector<std::string> lines;
     std::string l, look, shape, marks_of, tints_of;
     bool sources = false, undo = name.empty();
-    int build = 1;  // a character saved till 0.9.15 looks as it did: it always came along
+    int build = 0;  // a character saved till 0.9.15 says nothing of it: Lucia's own. Its file stays as it is.
     while (std::getline(f, l) && lines.size() < 600) {
         char w[80] = {};
         if (undo && sscanf(l.c_str(), "character %79s", w) == 1)
@@ -1129,16 +1178,96 @@ void undo()
         g_said = active_text();
 }
 // Her look put on anew, after one of her other layers was switched: her proportions stay.
-void look_again(const std::string& file)
+// Whose look, build and proportions she has, or gets as soon as the one on the way is loaded.
+std::string look_to() { return g_change.on ? g_change.file : g_look; }
+bool build_to() { return g_change.on ? g_change.build : g_build; }
+std::string shape_to() { return !g_change.on ? g_shape_of : g_change.keep_shape.empty() ? g_change.file : g_change.keep_shape; }
+void look_now(const std::string& file, bool build)
 {
-    if (g_look != file)
-        return;
-    const std::string shape = g_shape_of;
-    change_to(file, g_build);
+    const std::string shape = shape_to();
+    change_to(file, build);
     if (g_change.on)
         g_change.keep_shape = shape;
     else if (person(shape))
         g_shape_of = shape, set_shape();
+}
+void look_again(const std::string& file)
+{
+    if (g_look == file)
+        look_now(file, g_build);
+}
+// A woman's switches work at once while something of hers is on Lucia, or was until one of them took it off (as long as her
+// page is open). Otherwise they are for the next "Put on Lucia".
+std::string g_live;
+bool live(const people::Person& p)
+{
+    return !p.plain && (look_to() == p.file || shape_to() == p.file || g_marks_of == p.file || g_tints_of == p.file || g_live == p.file);
+}
+bool on_her_now(const people::Person& p)  // all that is switched on for her
+{
+    const std::string* who[4] = {&g_look, &g_shape_of, &g_marks_of, &g_tints_of};
+    bool any = false;
+    for (int i = 0; i < 4; ++i)
+        if (p.bring[i]) {
+            if (*who[i] != p.file)
+                return false;
+            any = true;
+        }
+    return any && !g_change.on && (!p.bring[0] || g_build == (p.build && brings_build(p)));
+}
+// Has she any freckles (2) or tan and flush (3) of her own?
+bool has_own(const people::Person& p, int part)
+{
+    const auto got = skin_of(p);
+    for (int k = 0; k < skin::PICKS; ++k)
+        if (skin::of_marks(k) == (part == 2) && got[k].pct)
+            return true;
+    return (part == 2 && !p.builtin && people::fit(p, g_kinds).marks) || std::any_of(p.skin.begin(), p.skin.end(), [](const auto& x) { return skin::listed(x.id) < 0 && !skin::blotch(x.id); });
+}
+// One switch of hers was turned (0 to 3: bring, 4: build): that part goes on or comes off. The others, whoever's they are,
+// the sliders and the colour bars stay.
+void switch_now(const people::Person& p, int part)
+{
+    const std::string file = p.file;
+    const bool on = part == 4 ? p.build : p.bring[part], build = p.build && brings_build(p);
+    const auto pieces = [&] { return freckle_pieces(g_marks_of, look_to()); };
+    const bool had = pieces();
+    g_live = file;
+    if (part == 0 || part == 4) {
+        if (part == 0 ? on == (look_to() == file) : look_to() != file || build == build_to())
+            return;
+        look_now(part == 0 && !on ? "lucia" : file, build);
+    } else if (part == 1) {
+        if (on == (shape_to() == file))
+            return;
+        g_shape_of = on ? file : "lucia", set_shape();
+        if (g_change.on)
+            g_change.keep_shape = g_shape_of;
+    } else {
+        std::string& who = part == 2 ? g_marks_of : g_tints_of;
+        if (on == (who == file))
+            return;
+        who = on ? file : "";
+        const people::Person* from = on ? &p : person("lucia");
+        bring_skin(*from, part == 2, part == 3);
+        wear_skin(), ++g_rev;
+        if (pieces() != had)
+            look_now(look_to(), build_to());
+    }
+    save_active();
+    if (!g_change.on)
+        say(on ? "On Lucia now." : "Taken off: Lucia has her own again.");
+}
+// "Use Lucia's weight and muscle": on her at once. The switches, sliders and saved characters it goes over stay as they are.
+void own_weight_set(bool on)
+{
+    const people::Person* p = person(g_look);
+    const auto core = [&] { return p ? donor_of(*p, g_build).core : Row{}; };
+    const Row before = core();
+    g_own_weight = on;
+    set_shape(), kept_changed(), save_active();
+    if (core() != before)
+        look_again(g_look);
 }
 
 // ---- Saving somebody who stands near her
@@ -1305,7 +1434,7 @@ struct Fetch {
     int at = 0;  // of tables::WOMEN
     double since = 0;
     vise::Vec3 where{};
-    std::vector<uintptr_t> before;  // who was there already
+    std::vector<InSlot> before;  // who was there already
     uintptr_t ped = 0;
     vise::NativeHandle h{};
     std::string done;  // her file, for the menu to open
@@ -1377,7 +1506,7 @@ void fetch_tick()
         const auto mine = me ? entity_guid(me) : vise::NativeHandle{};
         if (!exists(mine))
             return fetch_end("Not now: the game is not ready.");
-        f.where = coords_of(mine), f.where.z += FETCH_UP, f.before = live_peds();
+        f.where = coords_of(mine), f.where.z += FETCH_UP, f.before = ped_slots();
         vise::NativeCall nc{};
         nc.push_u64(w.model), nc.push_vec3(f.where), nc.push_f32(0.f);
         if (!call(VISE_CREATE_PED, nc) || nc.return_i32() != 1)
@@ -1386,10 +1515,10 @@ void fetch_tick()
         return;
     }
     if (f.step == Fetch::Come || f.step == Fetch::Late) {
-        for (const uintptr_t p : live_peds()) {
+        for (const uintptr_t p : came_since(f.before)) {
             uintptr_t arch = 0;
             uint64_t m = 0;
-            if (std::find(f.before.begin(), f.before.end(), p) != f.before.end() || !rd(p + 0x20, arch) || arch < 0x10000 || !rd(arch + 0x60, m) || m != w.model)
+            if (!rd(p + 0x20, arch) || arch < 0x10000 || !rd(arch + 0x60, m) || m != w.model)
                 continue;
             const auto h = entity_guid(p);
             if (!exists(h))

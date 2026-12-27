@@ -1,6 +1,7 @@
 // The real menu and bucket code, outside the game: driven with keys, its pictures written down for a look (menu_*.txt).
 // There is no game here, so nothing can be loaded or saved from the world: that must be said, and nothing may break.
 #include <set>
+#include <thread>
 #include "../src/soulswapper.cpp"
 namespace {
 int g_bad = 0, g_n = 0;
@@ -598,14 +599,14 @@ void shape_checks()  // Lucia's own fat (0.9.16: gone when dressed, there when b
 {
     const auto donor = g_donor;
     uint32_t coat = tables::CLOTHES[0];
-    const uint32_t own = 0x9d40f390, first = 0x0493f95d, shower = 0x22a15897, build = 0xc0177e17, belly = 0xc91ce06d;
+    const uint32_t own = 0x9d40f390, shower = 0x22a15897, build = 0xc0177e17, belly = 0xc91ce06d;
     const auto shapes = [](const Row& r) { return std::count_if(r.begin(), r.end(), [](const Item& i) { return rule::body_shape(i.h); }); };
     const auto strip = [&] { std::erase_if(g_donor.core, [](const Item& i) { return rule::body_shape(i.h) || i.h == 0xc0177e17u; }); };
     const Item head{g_donor.head, 1}, c{coat, 2};
     g_nude = {}, g_nude_now = false, g_her_shape = {}, strip();
     g_donor.off.erase(build), g_donor.off.erase(belly);
     OK(shapes(wanted({head, c})) == 0);  // never seen with one: nothing made up
-    for (const uint32_t s : {own, first, shower}) {
+    for (const uint32_t s : BODY_SHAPES) {  // each of the game's: she gets another when she puts on weight or muscle
         const Row w = wanted({head, c, {s, people::BASE}});
         OK(rule::has(w, s) && shapes(w) == 1 && rule::has(w, coat) && same_pieces(wanted(w), w));
     }
@@ -620,6 +621,15 @@ void shape_checks()  // Lucia's own fat (0.9.16: gone when dressed, there when b
     const Row back = wanted(for_menu(p, true, bare));
     OK(rule::has(back, own) && shapes(back) == 1 && rule::has(back, coat) && same_pieces(back, w));
     p.on = 6; OK(for_menu(p, true, back) == back && !g_nude.on);
+    // a Lucia who trained or put on weight: the shape the game gave her for it stays through the view
+    {
+        const Row strong = wanted({head, c, {0x4eec8703, people::BASE}});
+        g_nude = {}, p.on = -1, g_nude_now = true;
+        const Row sn = wanted(for_menu(p, true, strong)); OK(g_nude.on && rule::has(sn, 0x4eec8703) && shapes(sn) == 1 && !rule::has(sn, coat));
+        g_nude.id = 5, p.on = 5, g_nude_now = false;
+        OK(same_pieces(wanted(for_menu(p, true, sn)), strong));
+        g_nude = {}, g_her_shape = {}, wanted(w);
+    }
     // a game that dresses her in the undressed shape itself keeps that one through the view
     const Row s = wanted({head, c, {shower, people::BASE}});
     p.on = -1, g_nude_now = true;
@@ -637,6 +647,27 @@ void shape_checks()  // Lucia's own fat (0.9.16: gone when dressed, there when b
         const Row off = wanted(on);
         OK(rule::has(off, own) && !rule::has(off, theirs) && shapes(off) == 1);
         g_donor.off.erase(theirs);
+    }
+    {   // the kind of body the user chose goes before her shape, or the game draws the muscles of her shape; as she is: as the game has it
+        const auto at = [](const Row& r, auto is) { return std::find_if(r.begin(), r.end(), is) - r.begin(); };
+        const auto shape = [](const Item& i) { return rule::body_shape(i.h); };
+        const auto kind = [](const Item& i) { return body_variants::known(i.h); };
+        const int was = skin::g_body_variant.load();
+        const Row game{head, {0x7a9cf563, people::BASE}, c, {0x806b7d17, people::BASE}, {0x2d338191, people::BASE}};
+        skin::g_body_variant = 0; OK(choice_first(game) == game);
+        for (int v = 1; v <= 3; ++v) {
+            skin::g_body_variant = v;
+            const Row r = choice_first(game); OK(same_pieces(r, game) && at(r, kind) < at(r, shape) && choice_first(r) == r && r[0] == game[0]);
+        }
+        OK(choice_first({head, {0x7a9cf563, people::BASE}, c}) == Row({head, {0x7a9cf563, people::BASE}, c}));  // a body of one kind only
+        const Row menu = wanted({head, c, {0x7a9cf563, people::BASE}}); OK(rule::has(menu, 0x7a9cf563) && (std::none_of(menu.begin(), menu.end(), kind) || at(menu, kind) < at(menu, shape)));
+        skin::g_body_variant = was;
+        // a copy the mod made comes with the shape Lucia started with: it gets hers, and hers stays hers
+        OK(g_her_shape.h == 0x7a9cf563u);
+        const Row copy = wanted({head, c, {0x9d40f390, people::BASE}}, From::Copy); OK(rule::has(copy, 0x7a9cf563) && shapes(copy) == 1 && g_her_shape.h == 0x7a9cf563u);
+        const Row old = wanted({head, c, {0x9d40f390, people::BASE}}, From::Old); OK(rule::has(old, 0x9d40f390) && shapes(old) == 1 && g_her_shape.h == 0x7a9cf563u);
+        wanted({head, c, {0x4eec8703, people::BASE}}); OK(g_her_shape.h == 0x4eec8703u);  // she trained: hers is another now
+        wanted(w);
     }
     g_cfg.rule.drop.insert(own); OK(shapes(wanted(w)) == 0); g_cfg.rule.drop.erase(own);  // the user's list still rules
     g_lucia_own.off.clear(), use_donor(g_lucia_own, 0);  // and on Lucia herself
@@ -762,7 +793,7 @@ struct FakeGame {
 struct World {
     struct alignas(16) Ped { uint8_t b[0x100]; } peds[4] = {};
     uint8_t arch[4][0x80] = {};
-    uint32_t slots[4] = {};
+    uint32_t slots[4] = {}, turn = 0;  // (a slot's state is another one for each person who gets it)
     vise::Vec3 at[4] = {};
     RawPool pool{};
     RawPool* pool_at = &pool;
@@ -771,7 +802,7 @@ struct World {
     void put(int i, uint64_t model, vise::Vec3 v)
     {
         const auto a = reinterpret_cast<uintptr_t>(arch[i]);
-        memcpy(peds[i].b + 0x20, &a, 8), memcpy(arch[i] + 0x60, &model, 8), slots[i] = 1, at[i] = v;
+        memcpy(peds[i].b + 0x20, &a, 8), memcpy(arch[i] + 0x60, &model, 8), slots[i] = ++turn << 1 | 1, at[i] = v;
     }
 } g_world_now;
 vise_status_t world_call(void*, uint64_t native, vise_native_ctx_v1* c)
@@ -803,6 +834,216 @@ vise_status_t world_call(void*, uint64_t native, vise_native_ctx_v1* c)
         return ret(1);
     }
     return VISE_ERR_NOT_SUPPORTED;
+}
+// The pause menu's copy of her: the tick stands still, and she gets the woman's proportions after the game's pose routine.
+struct Rig {  // from a person to her controls, as the game has them
+    uint8_t ent[0x200] = {}, x[0x20] = {}, obj[0x200] = {}, part[0x40] = {}, comp[0x100] = {}, store[0x100] = {}, list[3][12] = {};
+    float frame[3] = {};
+    void link(float a, float b, float c)
+    {
+        const auto at = [](const void* q) { return reinterpret_cast<uintptr_t>(q); };
+        const auto ptr = [](uint8_t* where, uintptr_t v) { memcpy(where, &v, 8); };
+        ptr(ent + 0xA0, at(x)), ptr(x + 8, at(obj)), ptr(obj + 0xA0, at(part)), ptr(part + 0x18, at(comp)), ptr(comp + 0x10, at(store));
+        ptr(store + 0x20, at(list)), ptr(store + 0x68, at(frame));
+        const uint32_t n = 3, ids[3] = {0x07608fb2, 0x37e2fe88, 0x860a629a};  // two of the woman's, and Lucia's own belly muscle
+        memcpy(store + 0x50, &n, 4);
+        for (uint16_t i = 0; i < 3; ++i) memcpy(list[i], &ids[i], 4), memcpy(list[i] + 4, &DOF_BODY, 4), memcpy(list[i] + 10, &i, 2);
+        frame[0] = a, frame[1] = b, frame[2] = c;
+    }
+} g_bodies[4];
+int g_set = 0;
+void pause_checks()
+{
+    OK(made_for_a_pause(5000, 5000, 5300) && made_for_a_pause(3100, 5000, 9000) && made_for_a_pause(60000, 5000, 90000));  // as the tick stopped, or later
+    OK(!made_for_a_pause(5000, 5000, 5299) && !made_for_a_pause(3000, 5000, 9000) && !made_for_a_pause(0, 5000, 9000) && !made_for_a_pause(100, 0, 9000));
+    static World w;
+    const FakeGame game{{{S_ENTITY_FROM_ID.rva, reinterpret_cast<void*>(+[](uint32_t i) -> uintptr_t { return i < 4 ? reinterpret_cast<uintptr_t>(g_bodies[i].ent) : 0; })},
+                         {S_SET_FLOAT_PARAM.rva, reinterpret_cast<void*>(+[](uintptr_t s, uint32_t id, float v) {
+                              for (auto& b : g_bodies)
+                                  if (reinterpret_cast<uintptr_t>(b.store) == s) b.frame[id == 0x07608fb2 ? 0 : id == 0x37e2fe88 ? 1 : 2] = v;
+                              ++g_set;
+                          })}}, 0x0ABC5000};
+    for (const uint32_t rva : {RVA_PLAYER_PED, RVA_PED_POOL, RVA_TYPE1, RVA_TYPE2, RVA_TYPE3}) VirtualAlloc(game.at + rva, 64, MEM_COMMIT, PAGE_READWRITE);
+    w.pool.storage = reinterpret_cast<uintptr_t>(w.peds), w.pool.stride = sizeof(World::Ped), w.pool.capacity = 4, w.pool.slots = reinterpret_cast<uintptr_t>(w.slots), w.pool.mask = 1;
+    const auto who = [&](int i) { return reinterpret_cast<uintptr_t>(&w.peds[i]); };
+    const uintptr_t me = who(0), pool = reinterpret_cast<uintptr_t>(&w.pool), her = reinterpret_cast<uintptr_t>(w.arch[0]);
+    memcpy(game.at + RVA_PLAYER_PED, &me, 8), memcpy(game.at + RVA_PED_POOL, &pool, 8);
+    const auto peds = g_peds;
+    const auto shape = g_shape;
+    const auto state = g_state;
+    const auto tick = g_tick_ms.load();
+    const uintptr_t lucia = g_lucia[0];
+    const double now = g_now;
+    const bool loading = g_loading, enabled = g_cfg.enabled;
+    g_lucia[0] = her, g_peds.clear(), g_loading = false, g_cfg.enabled = true, g_state = State::Run;
+    g_shape = {{0x07608fb2, 0.68f}, {0x37e2fe88, 0.f}};
+    const ULONGLONG ms = GetTickCount64(), last = ms - 1000;
+    for (uint32_t i = 0; i < 4; ++i) {  // the played one, the menu's copy, a Lucia of the world, somebody whose place the game took back
+        w.put(static_cast<int>(i), 1, {}), memcpy(w.peds[i].b + 0x20, &her, 8), memcpy(w.peds[i].b + 0x9C, &i, 4), g_bodies[i].link(0.f, 1.f, 0.5f);
+        g_peds.push_back({}), g_peds.back().ptr = who(static_cast<int>(i)), g_peds.back().ours = true, g_peds.back().dressed = i == 2 ? last - 60000 : ms - 500;
+    }
+    w.slots[3] = 0;
+    const auto all = [&](std::initializer_list<float> a) { int i = 0; bool ok = true; for (const float v : a) ok = ok && g_bodies[i++].frame[0] == v; return ok; };
+    g_tick_ms.store(ms), shapes_while_paused(); OK(!g_set);  // in play: the tick's own work
+    g_tick_ms.store(last), g_loading = true, shapes_while_paused(); OK(!g_set);
+    Sleep(130), g_loading = false, g_peds[1].ours = false, shapes_while_paused(); OK(!g_set);  // not in our clothes
+    Sleep(130), g_peds[1].ours = true, shapes_while_paused();
+    OK(g_set == 2 && all({0.f, 0.68f, 0.f, 0.f}) && g_bodies[1].frame[1] == 0.f && g_bodies[1].frame[2] == 0.5f);  // hers; Lucia's own muscle stays
+    OK(g_bodies[0].frame[1] == 1.f && g_bodies[2].frame[1] == 1.f && g_bodies[3].frame[1] == 1.f && g_peds[1].told);
+    shapes_while_paused(), Sleep(130), shapes_while_paused(); OK(g_set == 2);  // on already: nothing is written again
+    g_bodies[1].link(0.f, 1.f, 0.5f), Sleep(130), shapes_while_paused(); OK(g_set == 4 && g_bodies[1].frame[0] == 0.68f);  // the game put its own back
+    AcquireSRWLockExclusive(&g_mx);
+    g_bodies[1].link(0.f, 1.f, 0.5f), Sleep(130);
+    std::thread([] { shapes_while_paused(); }).join(); OK(g_set == 4);  // somebody else is at it: not waited for
+    ReleaseSRWLockExclusive(&g_mx);
+    std::thread([] { shapes_while_paused(); }).join(); OK(g_set == 6 && !g_faults);
+    g_peds = peds, g_shape = shape, g_state = state, g_tick_ms.store(tick), g_lucia[0] = lucia, g_now = now, g_loading = loading, g_cfg.enabled = enabled;
+}
+// Lucia's copy for the menu while Jason is played: made, placed, shown, and always taken away again.
+struct Stage {
+    bool mission = false, answers = true, loads = true, comes = true, stubborn = false, car = false;
+    int made = 0, asked_gone = 0, seen = -1, alpha = 0, frozen = 0, blocked = 0;  // blocked: how many places are behind a wall
+    vise::Vec3 at{};
+} g_stage;
+World g_copy_world;
+vise_status_t copy_call(void*, uint64_t native, vise_native_ctx_v1* c)
+{
+    namespace V = vise::natives;
+    auto& w = g_copy_world;
+    auto& s = g_stage;
+    const auto ret = [&](uint64_t v) { c->returns[0] = v, c->return_count = 1; return VISE_OK; };
+    const auto who = [&](uint64_t p) { return static_cast<int>((p - reinterpret_cast<uintptr_t>(w.peds)) / sizeof(World::Ped)); };
+    const auto f = [](uint64_t v) { return std::bit_cast<float>(static_cast<uint32_t>(v)); };
+    if (native == copy::MISSION_ACTIVE) return s.answers ? ret(s.mission) : VISE_ERR_NOT_SUPPORTED;
+    if (native == nat::DOES_ENTITY_EXIST) return ret(who(c->args[0]) >= 0 && who(c->args[0]) < 4 && w.slots[who(c->args[0])]);
+    if (native == nat::GET_ENTITY_COORDS) {
+        const auto v = w.at[who(c->args[0])];
+        c->returns[0] = std::bit_cast<uint32_t>(v.x) | uint64_t(std::bit_cast<uint32_t>(v.y)) << 32, c->returns[1] = std::bit_cast<uint32_t>(v.z), c->return_count = 2;
+        return VISE_OK;
+    }
+    if (native == V::ENTITY::GET_ENTITY_HEADING) return ret(0);
+    if (native == V::STREAMING::HAS_MODEL_LOADED) { OK(c->args[0] == LUCIA_MODEL); return ret(s.loads); }
+    if (native == V::PED::GET_VEHICLE_PED_IS_USING) return c->returns[0] = s.car, c->returns[1] = s.car, c->return_count = 2, VISE_OK;
+    if (native == VISE_CREATE_PED) {
+        OK(c->args[0] == LUCIA_MODEL); ++s.made;
+        s.at = {f(c->args[1]), f(c->args[1] >> 32), f(c->args[2])};
+        const uintptr_t her = g_lucia[0];
+        if (s.comes) w.put(3, 1, s.at), memcpy(w.peds[3].b + 0x20, &her, 8);
+        return ret(1);
+    }
+    if (native == V::ENTITY::SET_ENTITY_COORDS_NO_OFFSET) { OK(c->arg_count == 8 && who(c->args[0]) == 3); return w.at[3] = s.at = {f(c->args[2]), f(c->args[2] >> 32), f(c->args[3])}, VISE_OK; }
+    if (native == V::ENTITY::HAS_ENTITY_CLEAR_LOS_TO_ENTITY) { OK(c->arg_count == 6); return ret(s.blocked-- <= 0); }
+    if (native == V::ENTITY::SET_ENTITY_VISIBLE) { OK(who(c->args[0]) == 3); return s.seen = c->args[2] != 0, VISE_OK; }
+    if (native == V::ENTITY::SET_ENTITY_ALPHA) { OK(who(c->args[0]) == 3); return s.alpha = static_cast<int>(c->args[2]), VISE_OK; }
+    if (native == V::ENTITY::FREEZE_ENTITY_POSITION) { OK(who(c->args[0]) == 3); return ++s.frozen, VISE_OK; }
+    if (native == V::PED::DELETE_PED) {
+        OK(!(c->args[0] & 15) && who(*reinterpret_cast<uint64_t*>(c->args[0])) == 3);  // never Jason, nor the game's own Lucia
+        if (++s.asked_gone, !s.stubborn) w.slots[3] = 0;
+        return VISE_OK;
+    }
+    return ret(0);
+}
+void copy_checks(const std::filesystem::path& out)
+{
+    for (int k = 0; k < copy::NSPOTS; ++k)  // always beside him, whichever way he looks
+        for (float a = -3; a < 3.1f; a += 0.5f) {
+            const auto p = copy::spot_at({10, 20, 5}, a, k);
+            const float d = std::hypot(p.x - 10, p.y - 20);
+            OK(d > 1.4f && d < 1.7f && p.z == 5);
+        }
+    OK(copy::spot_at({0, 0, 0}, 0, 0).x == -1.5f && copy::spot_at({0, 0, 0}, 0, 1).y == 1.6f);  // to his left; ahead of him
+    static vise_host_api_v1 host{};
+    host.size = sizeof host, host.abi_major = 1, host.abi_minor = VISE_ABI_MINOR, host.invoke_native = &copy_call;
+    const auto before = g_host;
+    const auto peds = g_peds;
+    const auto photos = g_photos;
+    const auto nude = g_nude;
+    const uintptr_t lucia = g_lucia[0];
+    const bool loading = g_loading, saving = g_saving, plain = g_plain, enabled = g_cfg.enabled, camera = g_cfg.camera, tag = g_lower_tag;
+    {
+        const FakeGame game{{{S_ENTITY_TO_GUID.rva, reinterpret_cast<void*>(+[](void* p, vise::NativeHandle* h, int) { *h = {reinterpret_cast<uint64_t>(p), 1}; })}}, 0x0ABC5000};
+        auto& w = g_copy_world;
+        auto& s = g_stage;
+        for (const uint32_t rva : {RVA_PLAYER_PED, RVA_PED_POOL}) VirtualAlloc(game.at + rva, 64, MEM_COMMIT, PAGE_READWRITE);
+        w.pool.storage = reinterpret_cast<uintptr_t>(w.peds), w.pool.stride = sizeof(World::Ped), w.pool.capacity = 4, w.pool.slots = reinterpret_cast<uintptr_t>(w.slots), w.pool.mask = 1;
+        const auto who = [&](int i) { return reinterpret_cast<uintptr_t>(&w.peds[i]); };
+        const uintptr_t jason = who(0), pool = reinterpret_cast<uintptr_t>(&w.pool), her = reinterpret_cast<uintptr_t>(w.arch[1]);
+        memcpy(game.at + RVA_PLAYER_PED, &jason, 8), memcpy(game.at + RVA_PED_POOL, &pool, 8);
+        g_host = vise::Host(&host), g_lucia[0] = her, g_loading = g_saving = false, g_plain = false, g_cfg.enabled = g_cfg.camera = true, g_peds.clear(), g_photos.clear(), g_nude = {}, g_lower_tag = false;
+        w.put(0, 2, {10, 20, 5}), w.put(1, 1, {40, 20, 5});  // Jason; the game's own Lucia further off
+        const auto run = [&](double t, bool open) { for (double e = g_now + t; g_now < e;) g_now += 0.05, copy::tick(open); };
+        const auto dressed = [&] { if (!ped_of(who(3), false)) { g_peds.push_back({}); g_peds.back().ptr = who(3), g_peds.back().h = {who(3), 1}, g_peds.back().ours = true; } };
+        // closed: nothing at all
+        run(1, false); OK(!s.made && g_copy.step == Copy::Off && !shown());
+        // open: she comes, hidden till she is dressed, and stands still beside him
+        run(0.1, true); OK(g_copy.step == Copy::Come && from_of(who(3)) == From::Copy && from_of(who(1)) == From::Her && from_of(jason) == From::Her);
+        run(0.5, true); OK(from_of(who(3)) == From::Copy && from_of(who(1)) == From::Her);
+        OK(s.made == 1 && g_copy.ped == who(3) && s.seen == 0 && s.frozen == 1 && g_copy.step == Copy::Dress && !shown());
+        dressed(), run(0.2, true); OK(g_copy.step == Copy::Here && shown() == who(3) && s.seen == 1 && s.alpha == 255 && s.at.x == 8.5f && s.at.y == 20);
+        run(3, true); OK(s.made == 1 && !s.asked_gone);  // one, and she stays
+        // closed again: gone, and nothing of her is left in the mod
+        g_nude.on = true, g_nude.ped = who(3);
+        run(0.1, false); OK(s.asked_gone == 1 && g_copy.step == Copy::Off && !shown() && !g_nude.on && !ped_of(who(3), false) && w.slots[0] && w.slots[1]);
+        run(1, false); OK(s.asked_gone == 1 && !g_leaving.h.valid());
+        // the game does not let her go at once: asked on, and no second one meanwhile
+        run(0.5, true), dressed(), run(0.2, true); OK(s.made == 2 && shown());
+        s.stubborn = true, run(1, false); OK(s.asked_gone >= 3 && g_leaving.h.valid());
+        run(1, true); OK(s.made == 2 && g_copy.step == Copy::Off);
+        s.stubborn = false, run(1, true); OK(!g_leaving.h.valid() && s.made == 3);
+        run(0.1, false), run(1, false); OK(!w.slots[3]);
+        // a wall on his left: the next place; walls all round: said, and gone
+        s.blocked = 1, run(0.8, true), dressed(), run(0.2, true); OK(shown() && g_copy.spot == 1 && s.at.x == 10 && s.at.y == 21.6f);
+        run(1, false), s.blocked = 9, run(2, true); OK(g_copy.step == Copy::Failed && !w.slots[3] && g_say.find("no room") != std::string::npos);
+        int made = s.made;
+        run(3, true); OK(s.made == made);  // not again and again
+        s.blocked = 0, run(1, false); OK(g_copy.step == Copy::Off);
+        // Lucia herself is with him, on his left: the copy goes to another place, and she is left alone
+        w.at[1] = {8.6f, 20.1f, 5}, run(0.8, true), dressed(), run(0.2, true); OK(shown() == who(3) && g_copy.spot == 1 && s.at.y == 21.6f && w.at[1].x == 8.6f);
+        run(1, false); OK(!w.slots[3] && w.slots[1]); w.at[1] = {40, 20, 5};
+        // a mission, a car, no answer: she is not made
+        made = s.made, s.mission = true, run(1, true); OK(s.made == made && g_say.find("mission") != std::string::npos); s.mission = false, run(0.1, false);
+        s.answers = false, run(1, true); OK(s.made == made && g_copy.step == Copy::Failed); s.answers = true, run(0.1, false);
+        s.car = true, run(1, true); OK(s.made == made && g_say.find("vehicle") != std::string::npos); s.car = false, run(0.1, false);
+        // a mission begins while she stands there: gone
+        run(0.5, true), dressed(), run(0.2, true); OK(shown());
+        s.mission = true, run(0.5, true); OK(!shown() && !w.slots[3] && g_copy.step == Copy::Failed); s.mission = false, run(1, false);
+        // closed before she came: she is caught and sent away
+        s.comes = false, run(0.5, true); OK(g_copy.step == Copy::Come);
+        run(0.2, false); OK(g_copy.step == Copy::Late);
+        const uintptr_t late = g_lucia[0];
+        w.put(3, 1, {8.5f, 20, 5}), memcpy(w.peds[3].b + 0x20, &late, 8), run(0.5, false); OK(!w.slots[3] && g_copy.step == Copy::Off);
+        // closed and opened again before she came: the same one is waited for, and she stays
+        run(0.3, true), run(0.2, false); OK(g_copy.step == Copy::Late && g_say_until <= g_now);  // ("on her way" is not left standing)
+        const int asked = s.made;
+        run(0.2, true); OK(g_copy.step == Copy::Come && s.made == asked);
+        w.put(3, 1, {8.5f, 20, 5}), memcpy(w.peds[3].b + 0x20, &late, 8), run(0.4, true), dressed(), run(0.2, true); OK(shown() == who(3));
+        run(1, false); OK(!w.slots[3]);
+        // the place is full: somebody of the street goes and she gets that very slot (seen in the game, 2026-12-26)
+        s.comes = true, w.put(3, 7, {30, 30, 5}), run(0.5, true), dressed(), run(0.2, true); OK(shown() == who(3) && s.seen == 1);
+        run(1, false); OK(!w.slots[3] && g_copy.step == Copy::Off); s.comes = false;
+        // one of the game's own that comes into the world further off is not taken for her
+        run(0.5, true), w.put(3, 1, {14, 20, 5}), memcpy(w.peds[3].b + 0x20, &late, 8), run(1, true); OK(g_copy.step == Copy::Come && w.slots[3]);
+        run(30, false); OK(w.slots[3] && g_copy.step == Copy::Off); w.slots[3] = 0, s.comes = true;
+        // a load: she is forgotten, never touched; and with the setting off nothing is made
+        run(0.5, true), dressed(), run(0.2, true); OK(shown());
+        const int gone = s.asked_gone;
+        g_loading = true, run(0.2, true), g_loading = false; OK(!shown() && s.asked_gone == gone && g_copy.step == Copy::Off);
+        w.slots[3] = 0, g_cfg.camera = false; const int all = s.made; run(1, true); OK(s.made == all); g_cfg.camera = true;
+        // "Test in game" is grey while Jason is played, and there for Lucia
+        const auto page = g_menu.page;
+        const auto test_row = [&] { g_menu.page = Page::Main, menu_rows(); for (const auto& r : g_menu.rows) if (r.text == "Test in game") return r; return MenuRow{}; };
+        OK(!selectable(test_row()) && test_row().value == "requires playing as character");
+        {
+            const bool was = g_menu.open;
+            g_cfg.camera = false, g_menu.open = g_menu.dirty = true, menu_tick();  // (the page only: no copy is made for it)
+            picture((out / "menu_jason.txt").string().c_str());
+            g_menu.open = was, g_menu.dirty = true, menu_tick(), g_cfg.camera = true;
+        }
+        // Lucia is played: no copy, the menu is about her
+        memcpy(w.peds[0].b + 0x20, &her, 8); OK(test_row().act == A_TRY && test_row().value == "play as shown"); g_menu.page = page; run(1, true); OK(s.made == all && shown() == who(0));
+        run(0.1, false), g_copy = {}, g_leaving = {};
+    }
+    g_host = before, g_peds = peds, g_photos = photos, g_nude = nude, g_lucia[0] = lucia, g_loading = loading, g_saving = saving, g_plain = plain, g_cfg.enabled = enabled, g_cfg.camera = camera, g_lower_tag = tag;
 }
 void find_checks(const std::filesystem::path& out)
 {
@@ -863,7 +1104,9 @@ void find_checks(const std::filesystem::path& out)
         w.comes = false, fetch_start(9), run(7); OK(g_fetch.step == Fetch::Late && g_say.find("did not come") != std::string::npos);
         w.put(3, tables::WOMEN[9].model, {1, 2, 10 + FETCH_UP}), run(1); OK(g_fetch.step == Fetch::Off && w.gone == 2);  // she came late: away with her
         w.loads = false, fetch_start(9), run(12); OK(g_fetch.step == Fetch::Off && w.made == 2 && g_say.find("did not load") != std::string::npos);
-        w.loads = w.comes = true, fetch_start(9), run(0.5), g_loading = true, fetch_tick(), g_loading = false; OK(g_fetch.step == Fetch::Off);
+        w.loads = w.comes = true, w.put(3, 7, {30, 30, 10}), fetch_start(9), run(0.5); OK(g_fetch.step == Fetch::Settle);  // in the slot of one who had to go for her
+        run(8); OK(g_fetch.step == Fetch::Off && !w.slots[3]);
+        fetch_start(9), run(0.5), g_loading = true, fetch_tick(), g_loading = false; OK(g_fetch.step == Fetch::Off);
     }
     g_host = before, g_near = {}, g_grab = {}, g_people = people;
     // one that was fetched opens on her page
@@ -1033,13 +1276,13 @@ int main(int c, char** a)
     read_people();
     set_shape();
     OK(g_people.size() == 6 && g_people[1].plain && g_look == "salon" && g_shape_of == "salon" && iris::want == 0x525E45);
-    OK(g_shape[0x377b0101] == 0.6938f && g_mine.count(0x377b0101) && g_donor.off.count(0xa187dec1) && g_donor.core.size() == 17);
+    OK(g_shape[0x377b0101] == 0.6938f && g_mine.count(0x377b0101) && g_donor.off.count(0xa187dec1) && g_donor.core.size() == 13 && !g_build);  // 17 with her build, which the folder does not name
     for (const uint32_t h : GAME_OWNED) OK(!g_shape.count(h));
     menu_tick();
     OK(!g_pic_any);
     on_key(nullptr, VK_F9, 1, VISE_KEY_MOD_REPEAT), menu_tick(); OK(!g_menu.open);
     on_key(nullptr, VK_F9, 1, 0), menu_tick();
-    OK(g_menu.open && g_grabbed && g_pic_any && g_menu.rows.size() == 14);
+    OK(g_menu.open && g_grabbed && g_pic_any && g_menu.rows.size() == 15);
     picture((out / "menu_main.txt").string().c_str());
     const std::string taco = "8d09b19ac63a62be-1";
     to(A_PEOPLE), keys({VK_RETURN}); OK(g_menu.page == Page::People);
@@ -1049,14 +1292,14 @@ int main(int c, char** a)
     to(A_OPEN, taco.c_str()), keys({VK_RETURN});
     OK(g_menu.page == Page::Person && g_menu.file == taco);
     picture((out / "menu_person.txt").string().c_str());
-    OK(g_menu.rows[0].act == A_PUT && g_menu.rows[0].value == "head and body, proportions, freckles, tan");
+    OK(g_menu.rows[0].act == A_PUT && g_menu.rows[0].value.empty());
     // what comes across is switched on her own page: nothing, then only the proportions
     to_arg(A_COPY, 0), keys({VK_RETURN}), to_arg(A_COPY, 1), keys({VK_RIGHT}), to_arg(A_COPY, 2), keys({VK_RETURN}), to_arg(A_COPY, 3), keys({VK_RETURN});
     OK(!person(taco)->bring[0] && !person(taco)->bring[3] && g_menu.rows[0].value == "nothing switched on" && slurp(g_dir / "people" / (taco + ".txt")).find("bring 0 0 0 0") != std::string::npos);
     OK(person("salon")->bring[0] && g_look == "salon" && g_shape_of == "salon");  // (nothing changes on Lucia, and the others keep their own)
     to(A_PUT), keys({VK_RETURN}); OK(g_say.find("Nothing of hers") == 0 && g_shape_of == "salon" && !g_change.on);
     to_arg(A_COPY, 1), keys({VK_RETURN});
-    OK(g_menu.rows[0].value == "proportions" && g_menu.rows[g_menu.cur].tick == 1);
+    OK(g_menu.rows[0].value.empty() && g_menu.rows[g_menu.cur].tick == 1);
     g_sliders[0x5a502ae2] = 0.3f;
     to(A_PUT), keys({VK_RETURN});
     OK(g_sliders.empty() && g_marks_of == "salon" && g_tints_of == "salon" && g_say.find("proportions brought over") != std::string::npos);  // the sliders show hers now
@@ -1080,7 +1323,7 @@ int main(int c, char** a)
     OK(person(taco)->name == "Taco lady" && slurp(g_dir / "people" / (taco + ".txt")).find("name Taco lady") != std::string::npos);
     to(A_REMOVE), keys({VK_RETURN}); OK(person(taco) && g_menu.sure == A_REMOVE);
     keys({VK_RETURN}); OK(person(taco));  // in use: refused
-    to_arg(A_COPY, 0), keys({VK_RETURN}), to_arg(A_COPY, 1), keys({VK_RETURN}); OK(person(taco)->bring[0] && !person(taco)->bring[1]);
+    to_arg(A_COPY, 0), keys({VK_RETURN}), person(taco)->bring[1] = false, save_person(*person(taco)); OK(person(taco)->bring[0] && g_change.on && g_change.file == taco && g_change.keep_shape == taco);  // some of her is on Lucia: at once
     to(A_PUT), keys({VK_RETURN}); OK(g_change.on && g_change.file == taco && g_change.keep_shape == taco);  // her look, the proportions that are on stay
     picture((out / "menu_loading.txt").string().c_str());
     g_change = {};  // (there is no game to load it)
@@ -1132,7 +1375,7 @@ int main(int c, char** a)
     }
     skin::g_world = world, g_fake.clear();
     // only the proportions of the salon woman again
-    keys({VK_ESCAPE}), to(A_OPEN, "salon"), keys({VK_RETURN}), to_arg(A_COPY, 0), keys({VK_RETURN}), to(A_PUT), keys({VK_RETURN});
+    keys({VK_ESCAPE}), to(A_OPEN, "salon"), keys({VK_RETURN}), person("salon")->bring[0] = false, to(A_PUT), keys({VK_RETURN});
     OK(g_shape_of == "salon" && g_shape[0x377b0101] == 0.6938f && !g_change.on && g_look == "salon");
     to_arg(A_COPY, 0), keys({VK_RETURN}); OK(person("salon")->bring[0] && slurp(g_dir / "people/salon.txt").find("bring") == std::string::npos);
     {   // her build has a switch of its own, off at first: Lucia keeps her own fat and muscle
@@ -1148,27 +1391,109 @@ int main(int c, char** a)
         const auto stop = [&] { g_change = {}, g_look = look, g_shape_of = shape; };
         g_build = false, save_active(); OK(act().find("build 0") != std::string::npos);
         to_arg(A_COPY, 4); OK(g_menu.rows[g_menu.cur].tick == 0);
-        keys({VK_RETURN}); OK(person("salon")->build && g_menu.rows[g_menu.cur].tick == 1 && slurp(person_file).find("build 1") != std::string::npos && !g_build && !g_change.on);  // for the next "Put on Lucia"
+        keys({VK_RETURN}); OK(person("salon")->build && g_menu.rows[g_menu.cur].tick == 1 && slurp(person_file).find("build 1") != std::string::npos && !g_build && g_change.on && g_change.build && g_change.keep_shape == shape);  // she is on Lucia: at once
+        keys({VK_RETURN}); OK(!person("salon")->build && g_change.on && !g_change.build);  // and back, while she still loads
+        stop(), person("salon")->build = true;
         put_on("salon"); OK(g_change.on && g_change.build && !g_build && bring_text(*person("salon")).find("build") != std::string::npos);
         stop(), person("salon")->bring[0] = false, put_on("salon"); OK(!g_change.on);  // without her body nothing of it changes
         person("salon")->bring[0] = true;
-        // the look says it, not the woman: a character stays as saved, and one of before this version had it always
+        // the look says it, not the woman: a character stays as saved, and one of 0.9.15 or before, which says nothing, has Lucia's own
         for (const int now : {0, 1})
             for (const char* line : {"", "build 1\n", "build 0\n"}) {
-                const bool want = line[0] == 0 || line[6] == '1';
+                const bool want = line[0] && line[6] == '1';
                 stop(), g_build = now, person("salon")->build = !want;
                 std::istringstream f(std::string("look salon\n") + line + "shape salon\n" + "marksof " + (g_marks_of.empty() ? "none" : g_marks_of) + "\ntintsof none\n");
                 OK(state_use(f, "Somebody", "") && g_change.on == (want != (now != 0)) && (g_change.on ? g_change.build : g_build) == want);
             }
         stop(), person("salon")->build = false, save_person(*person("salon"));
-        // at the start: a folder of 0.9.15 stays as it was, a new one has her own
+        // at the start: only a look that says so has it; a folder of 0.9.15 and a new one have Lucia's own
         const std::string was = act();
         const auto start = [&](const std::string& text) { std::ofstream(g_dir / "people/active.txt") << text; read_people(); return rule::has(g_donor.core, ALL); };
         const auto donor = g_donor;
-        g_donor = donor_of(*person("salon"), true); OK(start("look salon\nshape salon\nmarksof none\ntintsof none\n") && g_build);
+        use_donor(donor_of(s, true), 2);  // 0.9.15 had it on her, and wrote so in worn.txt
+        g_worn_ever.clear(), g_donor = donor_of(*person("salon"), true); OK(!start("look salon\nshape salon\nmarksof none\ntintsof none\n") && !g_build && g_donor.off.count(ALL));
+        g_donor = donor_of(*person("salon"), true); OK(start("look salon\nbuild 1\nshape salon\nmarksof none\ntintsof none\n") && g_build);
         g_donor = donor; g_donor = donor_of(s, true); OK(!start("look salon\nbuild 0\nshape salon\nmarksof none\ntintsof none\n") && !g_build && g_donor.off.count(ALL));  // and what was on her comes off
         g_donor = donor_of(*person("salon"), true); std::filesystem::remove(g_dir / "people/active.txt"), read_people(); OK(!g_build && !rule::has(g_donor.core, ALL));
         g_donor = on; start(was); menu_rows();
+    }
+    {   // a woman's switches: at once while something of hers is on Lucia, else for the next "Put on Lucia"
+        const std::string look = g_look, shape = g_shape_of, marks = g_marks_of, tints = g_tints_of;
+        const auto sliders = g_sliders;
+        const bool build = g_build;
+        const auto undo = g_undo;
+        const auto on = g_donor;
+        const auto page = g_menu.page;
+        const auto file = g_menu.file, chr = g_menu.chr;
+        const auto back = g_menu.back;
+        const int cur = g_menu.cur;
+        people::Person &t = *person(taco), &s = *person("salon");
+        const auto t0 = t, s0 = s;
+        const auto turn = [](const char* f, int part) { menu_go(Page::Person, f), menu_rows(), to_arg(A_COPY, part), keys({VK_RETURN}); };
+        const auto value = [](const char* f, int act, int arg) { menu_go(Page::Person, f), menu_rows(); for (const auto& r : g_menu.rows) if (r.act == act && r.arg == arg) return r.value; return std::string("?"); };
+        for (int i = 0; i < 4; ++i) t.bring[i] = s.bring[i] = true;
+        t.build = s.build = false, g_change = {}, g_build = false, g_live.clear();
+        g_look = g_shape_of = g_marks_of = g_tints_of = "salon", g_donor = donor_of(s, false), g_sliders = {{0x5a502ae2, 0.3f}}, set_shape();
+        OK(value("salon", A_PUT, 0) == "on her now" && value(taco.c_str(), A_PUT, 0).empty() && !live(t) && live(s) && !live(*person("lucia")));
+        turn(taco.c_str(), 1); OK(!t.bring[1] && g_shape_of == "salon" && !g_change.on);  // nothing of hers is on Lucia
+        turn(taco.c_str(), 1); OK(t.bring[1] && g_shape_of == "salon" && !g_change.on);
+        turn("salon", 1); OK(g_shape_of == "lucia" && g_look == "salon" && g_sliders.size() == 1 && g_shape.size() == 1);  // off: Lucia's own; the sliders stay
+        OK(slurp(g_dir / "people/active.txt").find("shape lucia") != std::string::npos);
+        turn("salon", 1); OK(g_shape_of == "salon" && g_shape.size() > 1);
+        turn("salon", 3); OK(g_tints_of.empty() && g_marks_of == "salon"); turn("salon", 3); OK(g_tints_of == "salon");
+        turn("salon", 2); OK(g_marks_of.empty() && g_tints_of == "salon"); turn("salon", 2); OK(g_marks_of == "salon");
+        // her head and body off: Lucia's own, with the proportions that were on; and on again
+        turn("salon", 0); OK(g_look == "lucia" && g_shape_of == "salon" && g_donor.head == PLAIN_HEAD && !g_change.on);
+        turn("salon", 1), turn("salon", 2), turn("salon", 3); OK(g_shape_of == "lucia" && g_marks_of.empty() && g_tints_of.empty() && live(s));  // nothing left of her, but her page is still open
+        turn("salon", 0); OK(g_change.on && g_change.file == "salon" && g_change.keep_shape == "lucia");
+        turn("salon", 1); OK(g_change.on && g_change.keep_shape == "salon" && g_shape_of == "salon");  // another switch while she loads
+        turn("salon", 4); OK(g_change.on && g_change.build && g_change.keep_shape == "salon");
+        g_change = {}, g_look = g_shape_of = "lucia", g_marks_of.clear(), g_tints_of.clear();
+        menu_go(Page::Main, ""), menu_rows(); OK(g_live.empty() && !live(s));
+        turn("salon", 0); OK(g_look == "lucia" && !g_change.on);
+        // another's part is not taken off by her switch
+        g_look = "salon", g_shape_of = taco, turn("salon", 1); OK(g_shape_of == taco);
+        OK(value("salon", A_COPY, 4) != "" || s.bring[0]);
+        s.bring[0] = false; OK(value("salon", A_COPY, 4) == "only with her body");
+        t.skin.clear(); OK(value(taco.c_str(), A_COPY, 3) == (has_own(t, 3) ? "" : "she has none"));
+        t.skin = {{skin_tables::FLUSH_2[1], 2, 40}}; OK(has_own(t, 3) && value(taco.c_str(), A_COPY, 3).empty());
+        t = t0, s = s0, save_person(t), save_person(s);
+        g_change = {}, g_live.clear(), g_look = look, g_shape_of = shape, g_marks_of = marks, g_tints_of = tints, g_sliders = sliders, g_build = build, g_donor = on;
+        wear_skin(), set_shape(), save_active(), g_undo = undo, g_menu.page = page, g_menu.file = file, g_menu.chr = chr, g_menu.back = back, menu_rows(), g_menu.cur = cur;
+    }
+    {   // one switch over all of it: Lucia's own weight and muscle
+        constexpr uint32_t ALL = 0xc0177e17;
+        const auto act = [] { return slurp(g_dir / "people/active.txt"); };
+        const auto on_her = [&] { return rule::has(donor_of(*person(g_look), g_build).core, ALL); };
+        const people::Slider* fat = nullptr;
+        for (const auto& x : people::SLIDERS) if (!fat && x.game()) fat = &x;
+        const std::string look = g_look, shape = g_shape_of;
+        const auto sliders = g_sliders;
+        const bool build = g_build;
+        const size_t undo_n = g_undo.size();
+        g_look = g_shape_of = "salon", g_build = true, g_sliders[fat->up] = 0.5f, set_shape();
+        OK(!g_own_weight && on_her() && g_shape.count(fat->up) && !games_own(*fat));
+        own_weight_set(true);
+        OK(g_own_weight && g_build && !on_her() && g_change.on && g_change.build && !g_shape.count(fat->up) && g_sliders.count(fat->up) && games_own(*fat) && !shape_now().count(fat->up));
+        OK(act().find("ownweight 1") != std::string::npos && active_text().find("ownweight") == std::string::npos);
+        g_change = {};
+        slide_to(*fat, 0.9f); OK(g_sliders[fat->up] == 0.5f && g_say.find("switch it off") != std::string::npos);
+        menu_go(Page::Person, "salon"), menu_rows();
+        for (const auto& r : g_menu.rows) if (r.act == A_COPY && r.arg == 4) { const bool b = person("salon")->build; OK(!r.tick && r.value == "Lucia's is on"); menu_adjust(r, 1); OK(person("salon")->build == b); break; }
+        menu_back();
+        {   // a character saved with her build: Lucia's own all the same
+            std::istringstream f("look salon\nbuild 1\nshape salon\nmarksof none\ntintsof none\n");
+            const auto undo = g_undo; OK(state_use(f, "Somebody", "") && g_own_weight); g_undo = undo, g_change = {}, g_build = true, g_look = "salon";
+        }
+        g_donor = donor_of(*person("salon"), g_build);
+        g_kept.push_back({0x0badf00d, 1, people::P_BUILD}), kept_off();  // a layer for every body that makes her fat or slim
+        OK(!rule::has(with_kept({{1, 1}, {0x0badf00d, 1}}), 0x0badf00d) && g_donor.off.count(0x0badf00d));
+        g_own_weight = false, kept_off(); OK(rule::has(with_kept({{1, 1}}), 0x0badf00d) && !g_donor.off.count(0x0badf00d));
+        g_kept.pop_back(), g_worn_ever.erase(0x0badf00d), kept_off();
+        g_own_weight = true, g_sliders = sliders, save_active(), g_donor = g_salon, read_people(); OK(g_own_weight);  // the next start of the game
+        g_look = "salon", g_build = true, g_sliders[fat->up] = 0.5f;
+        own_weight_set(false); OK(!g_own_weight && on_her() && g_shape.count(fat->up) && act().find("ownweight 0") != std::string::npos);  // nothing of theirs was forgotten
+        g_change = {}, g_look = look, g_shape_of = shape, g_sliders = sliders, g_build = build, set_shape(), save_active(), g_undo.resize(std::min(undo_n, g_undo.size())), menu_rows();
     }
     // what a change does once the pieces are there
     const auto fit = people::fit(*person(taco), g_kinds);
@@ -1246,10 +1571,27 @@ int main(int c, char** a)
     to_arg(A_SKIN_SET, skin::TONE); OK(g_menu.page == Page::Sliders && g_menu.tab == SKIN_TAB && g_menu.rows[0].act == A_TAB);
     const auto has_row = [] { menu_rows(); return std::any_of(g_menu.rows.begin(), g_menu.rows.end(), [](const auto& r) { return r.act == A_BODY_VARIANT; }); };
     std::string look_was = g_look, seen_known;
-    for (const auto& q : g_people) {  // only where it does something
-        const bool known = !q.builtin && std::any_of(q.items.begin(), q.items.end(), [](const auto& i) { return body_variants::known(i.h); });
-        g_look = q.file; OK(has_row() == known);
-        if (known) seen_known = q.file;
+    for (const auto& q : g_people) {  // always there, and says so where there is nothing to choose
+        const bool known = q.file == "salon" || std::any_of(q.items.begin(), q.items.end(), [](const auto& i) { return body_variants::known(i.h); });
+        g_look = q.file; OK(has_row() && body_choice(q) == known);
+        to(A_BODY_VARIANT); OK((g_menu.rows[g_menu.cur].value == "one kind only") == !known);
+        if (!known) { keys({VK_RIGHT}); OK(!skin::g_body_variant.load() && !g_change.on && g_say.find("one kind of skin") != std::string::npos); }
+        if (known && !q.builtin) seen_known = q.file;
+    }
+    {   // the salon woman, who is not in a file: all three, whole, and her build still by its switch
+        const uint32_t up[] = {0x806b7d17, 0x806b7d17, 0xa6577e3d, 0xbc717a02}, low[] = {0x2d338191, 0x2d338191, 0x085575a3, 0xa1137023};
+        const size_t n = donor_of(*person("salon"), true).core.size();
+        for (int v = 0; v < 4; ++v) {
+            skin::body_variant(v);
+            const auto d = donor_of(*person("salon"), true);
+            OK(d.ready() && d.upper == up[v] && d.lower == low[v] && rule::has(d.core, up[v]) && rule::has(d.core, low[v]) && d.core.size() == n && d.head == g_salon.head);
+        }
+        // one that is not in memory: waited for, then given up for her own
+        const double was = g_now;
+        skin::body_variant(2); OK(body_wait(0x12345678) == Body::Other && body_wait(up[2]) == Body::Wait && owners::g_wants.count(up[2]));
+        for (int i = 0; i < 9; ++i) { g_now += 1; OK(body_wait(up[2]) == Body::Wait); }
+        g_now += 1.1; OK(body_wait(up[2]) == Body::Lost && !skin::g_body_variant.load() && body_wait(up[2]) == Body::Other);
+        owners::g_wants.erase(up[2]), g_now = std::max(was, g_now);
     }
     OK(!seen_known.empty()); g_look = seen_known, menu_rows();
     to(A_BODY_VARIANT); OK(g_menu.rows[g_menu.cur].value == "as she is");
@@ -1315,6 +1657,8 @@ int main(int c, char** a)
     character_checks(out);
     owners_checks();
     others_checks();
+    pause_checks();
+    copy_checks(out);
     find_checks(out);
     if (c > 4) {  // with the game's folder in LARP_GAME_DIR: the user's colour on the salon woman's eyes, byte for byte Modmee's
         const iris::Source src{0x5404ee86, 0x44e21c90, 0xbee188857a5fbf11ull};

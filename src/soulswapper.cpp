@@ -39,6 +39,7 @@ namespace {
 #include "iris.hpp"
 bool g_loading = true, g_saving = false;  // hands off: a loading screen, a save under way
 #include "skin.hpp"
+void shapes_while_paused();
 #include "jiggle.hpp"
 #include "view.hpp"
 namespace fs = std::filesystem;
@@ -239,6 +240,8 @@ struct Ped {
     std::map<uint32_t, float> natural, wrote;  // what the game had there, and what we put
     std::map<uint32_t, float> games;           // the game's own fat and muscle, as last seen (for the log)
     std::unordered_set<uint32_t> returned;     // given back to the game
+    ULONGLONG dressed = 0;                     // when the game last dressed her (the wall clock: the tick's stands still in a pause)
+    bool told = false;                         // the log has her proportions in the pause menu
 };
 std::vector<Ped> g_peds;
 
@@ -423,6 +426,9 @@ std::string diff(const Row& from, const Row& to)
 // Layers the user keeps on every body (a scar, a drawn-on mark), whoever's they are. They are no part of the donor: the game
 // may not have one in memory, and then it is left out for a while (out_for) and the body stays whole.
 std::vector<people::Piece> g_kept;
+// The one switch over all the others: Lucia's own weight and muscle on every woman and character. Nothing of theirs is forgotten.
+bool g_own_weight = false;
+bool muted(const people::Piece& k) { return g_own_weight && people::build_place(k.place); }
 uint32_t place_now(uint32_t h);
 bool is_kept(uint32_t h) { return std::any_of(g_kept.begin(), g_kept.end(), [&](const auto& k) { return k.h == h; }); }
 Row with_kept(Row r)
@@ -430,6 +436,10 @@ Row with_kept(Row r)
     if (r.empty())
         return r;
     for (const auto& k : g_kept) {
+        if (muted(k)) {
+            std::erase_if(r, [&](const Item& i) { return i.h == k.h; });
+            continue;
+        }
         // a layer of the woman's own at that place, which came with her body, goes before it
         const bool taken = std::any_of(g_donor.core.begin(), g_donor.core.end(), [&](const Item& i) { return i.h != k.h && place_now(i.h) == k.place; });
         if (taken && !rule::has(g_donor.core, k.h))
@@ -449,20 +459,37 @@ bool given_up(uint32_t h)
 // skin, and comes back after them. Nothing is made up: a Lucia never seen with one gets none.
 Item g_her_shape{};
 bool nude_skin(uint32_t h);
-Row with_shape(const Row& game, Row r)
+// Whose row it is: hers as the game has it now; an old one, that says nothing about now; or that of a copy the mod made. The
+// game makes such a copy with the shape Lucia started with, whatever she has become: hers goes on it, never the other way.
+enum class From { Her, Old, Copy };
+From from_of(uintptr_t ped);
+// The game draws one kind of body on the whole of her: that of the first piece in the row that names one. Her shape piece names
+// one, for the muscles of that weight and strength, and so do the kinds of "Body skin": the user's choice goes first, or it
+// shows only while she has the shape she started with (0x2792478 in 1.0.2.1).
+Row choice_first(Row r)
+{
+    if (skin::g_body_variant.load() && std::any_of(r.begin(), r.end(), [](const Item& i) { return body_variants::known(i.h); }))
+        std::stable_partition(r.begin(), r.end(), [](const Item& i) { return !rule::body_shape(i.h); });
+    return r;
+}
+Row with_shape(const Row& game, Row r, From from)
 {
     if (r.empty())
         return r;
+    if (from == From::Copy && g_her_shape.h)
+        for (auto& i : r)
+            if (rule::body_shape(i.h) && !rule::has(g_donor.core, i.h) && !is_kept(i.h) && !(g_nude.on && nude_skin(i.h)))
+                i = g_her_shape;
     for (const auto& i : game)
-        if (rule::body_shape(i.h) && !rule::has(g_donor.core, i.h) && !is_kept(i.h) && !g_donor.off.count(i.h) && !(g_nude.on && nude_skin(i.h)))
+        if (from == From::Her && rule::body_shape(i.h) && !rule::has(g_donor.core, i.h) && !is_kept(i.h) && !g_donor.off.count(i.h) && !(g_nude.on && nude_skin(i.h)))
             g_her_shape = i;
     if (std::any_of(g_kept.begin(), g_kept.end(), [&](const auto& k) { return rule::body_shape(k.h) && rule::has(r, k.h); }))
         std::erase_if(r, [](const Item& i) { return rule::body_shape(i.h) && !is_kept(i.h); });
     else if (g_her_shape.h && !g_cfg.rule.drop.count(g_her_shape.h) && !rule::brings_shape(g_donor) && std::none_of(r.begin(), r.end(), [](const Item& i) { return rule::body_shape(i.h); }))
         r.insert(r.begin(), g_her_shape);
-    return r;
+    return choice_first(std::move(r));
 }
-Row wanted(const Row& game) { return with_shape(game, with_kept(rule::dress(game, g_learner.trusted(game, g_epoch, g_donor), g_donor, g_cfg.rule, g_kinds, g_memory))); }
+Row wanted(const Row& game, From from = From::Her) { return with_shape(game, with_kept(rule::dress(game, g_learner.trusted(game, g_epoch, g_donor), g_donor, g_cfg.rule, g_kinds, g_memory)), from); }
 
 void keep_photo(int id)
 {
@@ -524,7 +551,7 @@ void prime_photos()
         return;
     g_photos_rev = g_rev;
     for (const auto& r : g_photos)
-        if (const Row want = wanted(r); !want.empty())
+        if (const Row want = wanted(r, From::Old); !want.empty())
             if (const int id = out_for(want); id >= 0)
                 keep_photo(id);
 }
@@ -583,11 +610,11 @@ void answer(HookRegs* r, uintptr_t ped, uint64_t token, bool photo)
             answer_own(r, ped, token, game);
         return;
     }
-    const Row want = wanted(game);
+    const Row want = wanted(game, from_of(ped));
     Ped* p = ped_of(ped, true);
     if (want.empty() || !p)
         return;
-    p->seen = g_now, p->tries = 0;
+    p->seen = g_now, p->tries = 0, p->dressed = GetTickCount64(), p->told = false;
     if (photo && (g_photos.empty() || g_photos.back() != game)) {
         std::erase(g_photos, game);
         g_photos.push_back(game);
@@ -595,8 +622,8 @@ void answer(HookRegs* r, uintptr_t ped, uint64_t token, bool photo)
             g_photos.erase(g_photos.begin());
         g_photos_new = true;
     }
-    if (same_pieces(want, game)) {
-        p->on = -1;
+    if (same_pieces(want, game) && choice_first(game) == game) {
+        p->on = -1, p->ours = p->ours || rule::has(want, g_donor.head);
         return;
     }
     if (g_saving) {  // a picture during a save (its copy is no part of the save): one that is ready, nothing new asked for
@@ -694,6 +721,7 @@ void hook_cb(HookRegs* r)
 }
 
 // ---- The donor's model and pieces, held in memory
+void body_missing(uint32_t h);
 uint32_t g_hold = NO_COLL;
 uint16_t g_model_word = 0;
 uint32_t g_model_id = INVALID_MODEL;
@@ -738,8 +766,11 @@ void hold_donor()
         return;
     for (const auto& i : g_donor.core)
         tag_allow(i.h, i.v);
-    if (refused_raw(g_donor.core.data(), static_cast<uint32_t>(g_donor.core.size())) != -1)
+    if (const int bad = refused_raw(g_donor.core.data(), static_cast<uint32_t>(g_donor.core.size())); bad != -1) {
+        if (bad >= 0 && !g_loading)
+            body_missing(g_donor.core[bad].h);
         return;
+    }
     if (coll_valid(g_hold) && !state_is(g_hold, g_hold_look))
         g_hold = NO_COLL;  // emptied by a load
     if (!coll_valid(g_hold)) {
@@ -763,6 +794,7 @@ void hold_donor()
 }
 
 #include "bucket.hpp"
+#include "copy.hpp"
 #include "owners.hpp"
 #include "menu.hpp"
 
@@ -929,6 +961,8 @@ bool garment(uint32_t h)
 {
     if (rule::clothing(h))
         return true;
+    if (rule::body_shape(h) && !nude_skin(h))  // how fat and fit she is
+        return false;
     if (g_kinds.of(h) >= 0 || body_piece(h) || is_kept(h))  // (her other layers the user switched on are her body)
         return false;
     const uint32_t place = place_now(h);
@@ -990,7 +1024,9 @@ Row nude(const Row& row)
             r.push_back(i);
     const auto hers = [&](const Item& i) { return !rule::has(LUCIA_BODY, i.h) && !rule::has(LUCIA_OWN, i.h) && !nude_skin(i.h); };
     const bool own_top = skin::g_pick[skin::PICK_AREOLA][1].load() != 0;
-    const bool own_skin = rule::brings_shape(g_donor) || std::any_of(r.begin(), r.end(), [&](const Item& i) { return hers(i) && !is_kept(i.h) && body_skin(i.h); });
+    // The game's undressed shape goes with the slim Lucia it starts with. One she got by weight or training stays, or it would not show.
+    const bool changed = std::any_of(r.begin(), r.end(), [&](const Item& i) { return rule::body_shape(i.h) && hers(i); });
+    const bool own_skin = changed || rule::brings_shape(g_donor) || std::any_of(r.begin(), r.end(), [&](const Item& i) { return hers(i) && !is_kept(i.h) && body_skin(i.h); });
     Row add{{anatomy::LUCIA_NIPPLES, 0x44e21c90}, {anatomy::LUCIA_BODY_HAIR, 0x44e21c90}};
     for (size_t k = 0; k < std::size(NUDE_SKIN); ++k) {
         const bool taken = std::any_of(r.begin(), r.end(), [&](const Item& i) { return hers(i) && place_now(i.h) == NUDE_PLACE[k]; });
@@ -1074,7 +1110,7 @@ void look_at(Ped& p, bool played)
     }
     const Row base = for_menu(p, played, row);
     const bool dressed = same_pieces(garments(base), garments(row));
-    if (played && dressed && !g_nude.on && !ask(nat::IS_CUTSCENE_PLAYING)) {
+    if (played && p.ptr == player_ptr() && dressed && !g_nude.on && !ask(nat::IS_CUTSCENE_PLAYING)) {  // (not from the menu's copy: she was in no salon)
         std::string said;
         if (g_learner.observe(row, g_epoch, g_now, g_donor, g_kinds, g_memory, &said)) {
             logf("salon: %s", said.c_str());
@@ -1084,13 +1120,13 @@ void look_at(Ped& p, bool played)
     }
     if (p.pend >= 0)
         return;
-    const Row want = wanted(base);
+    const Row want = wanted(base, from_of(p.ptr));
     if (want.empty())
         return;
     const auto there = [&](const Item& i) { return rule::has(row, i.h) || !rule::has(want, i.h); };
     const bool right = dressed && rule::worn(row, g_donor, g_cfg.rule, g_kinds) && std::all_of(g_memory.look.begin(), g_memory.look.end(), [&](const auto& m) { return there(m.second); }) &&
                        std::all_of(g_donor.core.begin(), g_donor.core.end(), there) &&  // a layer of hers switched on goes on too
-                       std::all_of(g_kept.begin(), g_kept.end(), [&](const auto& k) { return given_up(k.h) || there({k.h, k.v}); });
+                       std::all_of(g_kept.begin(), g_kept.end(), [&](const auto& k) { return muted(k) || given_up(k.h) || there({k.h, k.v}); });
     if (right && !p.redo) {
         p.tries = 0;
         return;
@@ -1299,6 +1335,12 @@ void run()
     owners::tick();
     complexion_tick();
     jiggle::tick(g_loading);
+    static bool asked = false;  // proportions of ours: the pause menu's copy of her gets them after the pose routine
+    if (!asked && !g_loading && !g_shape.empty()) {
+        asked = true;
+        const std::string why = jiggle::pose_hook();
+        logf(why.empty() ? "shape: the pause menu's copy of her will get her proportions too" : "shape: the pause menu's copy of her keeps the game's proportions - %s", why.c_str());
+    }
     hold_donor();
     donor_lost_long();
     if (skin::tick())
@@ -1307,7 +1349,7 @@ void run()
         return;
     if (g_have.ready)
         prime_photos();
-    const uintptr_t me = player_ptr();
+    const uintptr_t her = shown();  // the played one, or the menu's copy of her
     static uint32_t missed = 0;
     if (const uint32_t m = g_missed.load(); m != missed) {  // a change we did not see: what waits may be older than it
         missed = m;
@@ -1321,7 +1363,7 @@ void run()
         find_peds();
         for (auto& p : g_peds)
             if (exists(p.h))
-                look_at(p, p.ptr == me);
+                look_at(p, p.ptr == her);
     }
     for (auto& p : g_peds) {
         if (p.pend >= 0 && p.h.valid() && exists(p.h)) {
@@ -1339,9 +1381,9 @@ void run()
                     out_stale(gone);  // its record is gone: the next look at her makes a new one
             }
         }
-        write_shape(p, p.ptr == me);
-        if (p.ptr == me)
-            iris::tick(me, p.pend >= 0 ? Item{} : p.eyes, g_epoch, false);
+        write_shape(p, p.ptr == her);
+        if (p.ptr == her)
+            iris::tick(her, p.pend >= 0 ? Item{} : p.eyes, g_epoch, false);
     }
     iris::follow_all(GetTickCount64() / 1000.0, 0.25);  // the sleeping one, a preview: the same eye colour
 }
@@ -1370,14 +1412,75 @@ void eyes_while_paused()
     }
     ReleaseSRWLockExclusive(&g_mx);
 }
+double clock_now()
+{
+    static const ULONGLONG t0 = GetTickCount64();
+    return static_cast<double>(GetTickCount64() - t0) / 1000.0;
+}
+// Her proportions go on at the tick, and the pause menu's copy of her never sees one: she had the woman's body there with
+// the game's own proportions (a flat chest and a six-pack, 0.9.19). Only a copy the game dressed as the tick stopped or
+// after that, never a Lucia of the world: a load may be taking those apart. The game's routine for a control takes memory
+// by its own threads' data, so this may not run on the overlay's thread as the eyes do: the pose routine's threads are
+// the game's.
+bool made_for_a_pause(ULONGLONG dressed, ULONGLONG last_tick, ULONGLONG now) { return last_tick && now >= last_tick + 300 && dressed && dressed + 2000 > last_tick; }
+void shapes_locked(ULONGLONG last, ULONGLONG ms)
+{
+    if (g_loading || !g_cfg.enabled || g_shape.empty())
+        return;
+    g_now = std::max(g_now, clock_now());
+    const uintptr_t me = player_ptr();
+    for (auto& p : g_peds) {
+        if (p.ptr == me || !p.ours || !made_for_a_pause(p.dressed, last, ms) || !ped_live(p.ptr) || !is_lucia(p.ptr))
+            continue;
+        write_shape(p, true);
+        if (p.told || p.wrote.empty())
+            continue;
+        p.told = true;
+        std::string how;
+        int apart = 0;
+        for (const auto& [id, v] : p.wrote)
+            if (const auto was = p.natural.find(id); was != p.natural.end() && std::fabs(was->second - v) > 0.2f && apart++ < 24) {
+                char b[48];
+                snprintf(b, sizeof b, " %08x %.2f>%.2f", id, was->second, v), how += b;
+            }
+        for (const auto& [id, v] : p.games)
+            if (v) {
+                char b[48];
+                snprintf(b, sizeof b, " (the game's %08x %.2f)", id, v), how += b;
+            }
+        logf("shape: the pause menu's copy %p gets her proportions, %zu controls, %d of them far from the game's:%s", reinterpret_cast<void*>(p.ptr), p.wrote.size(), apart, how.c_str());
+    }
+}
+void shapes_safe(ULONGLONG last, ULONGLONG ms)
+{
+    try {
+        shapes_locked(last, ms);
+    } catch (...) {
+        g_faults.fetch_add(1);
+    }
+}
+void shapes_while_paused()  // after every pose: in play this is the comparison of two times
+{
+    static std::atomic<ULONGLONG> next{0};
+    static std::atomic<int> faults{0};
+    const ULONGLONG ms = GetTickCount64(), last = g_tick_ms.load();
+    if (!last || ms < last + 300 || ms < next.load() || faults.load() >= 3 || g_state != State::Run || g_inside.load() == GetCurrentThreadId() || !TryAcquireSRWLockExclusive(&g_mx))
+        return;
+    __try {
+        if (g_tick_ms.load() == last)
+            next.store(ms + 100), shapes_safe(last, ms);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        faults.fetch_add(1), g_faults.fetch_add(1);
+    }
+    ReleaseSRWLockExclusive(&g_mx);
+}
 void VISE_CALL on_tick(void*, double)
 {
     if (g_state == State::Off || g_inside.load() == GetCurrentThreadId())
         return;
-    static const ULONGLONG t0 = GetTickCount64();
     AcquireSRWLockExclusive(&g_mx);
     g_owner.store(GetCurrentThreadId());
-    g_now = static_cast<double>(GetTickCount64() - t0) / 1000.0;
+    g_now = clock_now();
     g_tick_ms.store(GetTickCount64());
     tick_body();
     g_owner.store(0);
