@@ -70,6 +70,8 @@ normal Lucia** takes everything off.
 
 - **Vanilla first.** Soul Swapper adds to the game's own customization and does not replace it. Hair, makeup,
   clothes and tattoos are still done in the game's shops and salons. Modmee is the one that is meant to do everything.
+- **You can change Lucia while you play Jason.** Open the menu as Jason and a copy of her stands beside him until you close it.
+  What you change goes on Lucia herself. The copy does not come during missions and cutscenes, in vehicles or in the water.
 - **Body skin**, on the Skin tab, swaps a woman's body for the classic, toned or heavy one of the same skin tone. A few bodies in
   the game, Lucia's own among them, come in one kind only; the row says so.
 - Lucia keeps her own fat and muscle. To use another woman's build instead, switch on **Her build** on that woman's page.
