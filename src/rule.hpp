@@ -34,10 +34,12 @@ inline bool has(const Row& r, uint32_t h)
     return std::any_of(r.begin(), r.end(), [&](const Item& i) { return i.h == h; });
 }
 
-// Kinds of look pieces: 0 hair, 1 hair colour, 3-6 beards, 7 brows, 9 lashes, 11-17 makeup, 18-19 nails, 20-23 tattoos,
-// 24-33 body hair, 34-43 skin details, 44-45 teeth and grills, 50 makeup of no finer kind; -1 not a look piece.
+// Kinds of look pieces: 0 hair, 1 hair colour, 3-6 beards, 7 brows, 8 brow colour, 9 lashes, 10 eye colour (contact lens),
+// 11-17 makeup, 18-19 nails, 20-23 tattoos, 24-33 body hair, 34-43 skin details, 44-45 teeth and grills, 50 makeup of no
+// finer kind; -1 not a look piece.
 struct Kinds {
     std::unordered_map<uint32_t, uint8_t> live;  // pieces no table has, by their place on a body (read in the game)
+    std::unordered_set<uint32_t> eyes;           // eye/face looks (place EA24B45E), read in the game: Leonida Outfitters' eye colours
     int of(uint32_t h) const
     {
         const auto* e = std::end(tables::LOOK);
@@ -50,8 +52,14 @@ struct Kinds {
 };
 inline bool tattoo(int k) { return k >= 20 && k <= 23; }
 inline bool tattoo_place(uint32_t place) { return in(TATTOO_PLACES, place); }
+// Kinds 8 (brow colour) and 10 (eye colour) are the game's own, like brows and lashes (7, 9): never remembered or put back.
+inline bool face_colour(int k) { return k == 8 || k == 10; }
 // the salon's: hair and its colour, brow and lash makeup, lipstick ... nails. Kinds with several pieces at once (50) are not.
-inline bool salon(int k) { return k >= 0 && k <= 19 && k != 7 && k != 9; }
+// With keep_face_colours, brow and eye colours are left to the game (and other mods such as Leonida Outfitters).
+inline bool salon(int k, bool keep_face_colours = true)
+{
+    return k >= 0 && k <= 19 && k != 7 && k != 9 && !(keep_face_colours && face_colour(k));
+}
 
 // Nipples, vulva and pubic hair. A body of the game has none: they are pieces of their own that the game puts on only when
 // she is bare there (her undressed look has them, an outfit does not), and an NPC's look never has them. Lucia's are in her
@@ -104,6 +112,7 @@ struct Donor {
 };
 struct Settings {
     bool hide_tattoos = false;
+    bool keep_face_colours = true;  // eye and brow colours stay as the game (or another mod) has them
     std::unordered_set<uint32_t> drop;
 };
 struct Memory {
@@ -129,10 +138,10 @@ struct Memory {
 };
 
 // a salon choice of hers: not Lucia's stock hair, nothing of the donor's
-inline bool choice(const Item& i, const Donor& d, const Kinds& k, int& kind)
+inline bool choice(const Item& i, const Donor& d, const Kinds& k, int& kind, bool keep_face_colours = true)
 {
     kind = k.of(i.h);
-    return salon(kind) && !has(LUCIA_STOCK_LOOK, i.h) && !d.off.count(i.h) && !has(d.core, i.h);
+    return salon(kind, keep_face_colours) && !has(LUCIA_STOCK_LOOK, i.h) && !d.off.count(i.h) && !has(d.core, i.h);
 }
 inline uint32_t place_of(uint32_t h)  // where a piece goes on a body, for the pieces the tables know; else 0
 {
@@ -149,9 +158,29 @@ inline bool brings_shape(const Donor& d)
 inline bool natural(uint32_t h) { return has(LUCIA_FACE_HAIR, h); }
 // brows, lashes and their colours, anybody's: the game's own say, never the donor's
 inline bool face_hair(uint32_t h) { return natural(h) || has(FACE_HAIR_PLACES, place_of(h)); }
+// Brows, lashes and their colours, including a mod's pieces that the tables do not hold: known by their kind in the catalogue.
+inline bool face_hair_piece(uint32_t h, const Kinds& k)
+{
+    const int kind = k.of(h);
+    return face_hair(h) || (kind >= 7 && kind <= 10);
+}
+// Eye and brow colours only (kinds 8 and 10): the game's own and other mods' contact-lens and brow colour changes.
+inline bool face_colour_piece(uint32_t h, const Kinds& k)
+{
+    const int kind = k.of(h);
+    if (kind >= 0)
+        return face_colour(kind);
+    const uint32_t place = place_of(h);
+    return place == 0xbb5a1e47 || place == 0xbc5d1108;
+}
+// The eye/face look piece (place EA24B45E): a mod's eye colour (contact lens) is one of these.
+inline bool eye_piece(uint32_t h, const Kinds& k)
+{
+    return h == LUCIA_EYES || k.eyes.count(h) > 0 || place_of(h) == 0xea24b45e;
+}
 inline bool unwanted(uint32_t h, const Donor& d, const Settings& s, const Kinds& k)
 {
-    if (natural(h))
+    if (natural(h) || (s.keep_face_colours && face_colour_piece(h, k)))
         return false;
     if (anatomy_piece(h))  // the rule's own say: only the user's list takes them off
         return s.drop.count(h) > 0;
@@ -173,19 +202,23 @@ inline Row clothes_of(const Row& r)
 // She shows the donor's body and nothing that must be off.
 inline bool worn(const Row& r, const Donor& d, const Settings& s, const Kinds& k)
 {
-    if (!has(r, d.head) || !has(r, d.upper) || !has(r, d.lower) || (d.face && !has(r, d.face)))
+    if (!has(r, d.head) || !has(r, d.upper) || !has(r, d.lower))
+        return false;
+    const bool eyes = !d.face || has(r, d.face) ||
+                      (s.keep_face_colours && std::any_of(r.begin(), r.end(), [&](const Item& i) { return i.h != LUCIA_EYES && eye_piece(i.h, k); }));
+    if (!eyes)
         return false;
     return std::none_of(r.begin(), r.end(), [&](const Item& i) { return unwanted(i.h, d, s, k); });
 }
 // Her salon choices over a row that carries an old copy of her look (or none). A choice never seen before is newer than
 // ours and stays; only stock hair and what is known to be old gives way.
-inline Row recall(const Row& game, const Donor& d, const Kinds& k, const Memory& m)
+inline Row recall(const Row& game, const Donor& d, const Kinds& k, const Memory& m, bool keep_face_colours = true)
 {
     Row out;
     std::unordered_set<int> fresh;
     for (const auto& i : game) {
         const int kind = k.of(i.h);
-        if (salon(kind) && !d.off.count(i.h) && !has(d.core, i.h)) {
+        if (salon(kind, keep_face_colours) && !d.off.count(i.h) && !has(d.core, i.h)) {
             const auto it = m.look.find(kind);
             const bool known = it != m.look.end();
             if (!known || it->second.h != i.h) {
@@ -201,7 +234,7 @@ inline Row recall(const Row& game, const Donor& d, const Kinds& k, const Memory&
     // gave two pairs of eyebrows (0.7.4, where only one of the two had been remembered).
     const bool pair = m.look.count(15) && m.look.count(16);
     for (const auto& [kind, i] : m.look)
-        if ((pair || (kind != 15 && kind != 16)) && !fresh.count(kind) && !has(out, i.h))
+        if ((!keep_face_colours || !face_colour(kind)) && (pair || (kind != 15 && kind != 16)) && !fresh.count(kind) && !has(out, i.h))
             out.push_back(i);
     return out;
 }
@@ -217,10 +250,10 @@ inline Row compose(const Row& game, bool trusted, const Row& body, const Bare& f
 {
     if (!d.ready() || game.empty() || foreign(game))
         return {};
-    const Row row = trusted ? game : recall(game, d, k, m);
+    const Row row = trusted ? game : recall(game, d, k, m, s.keep_face_colours);
     Row out, clothes;
     std::unordered_set<uint32_t> seen;
-    bool top = false, bottom = false;  // the game shows her breasts, her pubic hair: the pieces that fit the body she has
+    bool top = false, bottom = false, chosen_eyes = false;  // the game shows her breasts, her pubic hair: the pieces that fit the body she has
     for (const auto& i : row) {
         if (nipple(i.h) || lower_piece(i.h)) {
             (nipple(i.h) ? top : bottom) = true;
@@ -231,17 +264,26 @@ inline Row compose(const Row& game, bool trusted, const Row& body, const Bare& f
             if (s.drop.count(i.h))
                 continue;
         }
-        // her pubic hair is the game's say, like her brows: it stays where the game put it
-        if (!i.h || (!natural(i.h) && !body_hair(i.h) && (unwanted(i.h, d, s, k) || has(d.core, i.h) || (has(LUCIA_BODY, i.h) && !body_shape(i.h)) || in(tables::HEADS, i.h) || in(tables::BODY_MESHES, i.h))))
+        // her pubic hair is the game's say, like her brows, colours and a mod's chosen eye look: it stays where the game put it
+        const bool chosen_eye = s.keep_face_colours && eye_piece(i.h, k) && i.h != LUCIA_EYES && i.h != d.face && !d.off.count(i.h);
+        if (chosen_eye)
+            chosen_eyes = true;
+        const bool keep_piece = natural(i.h) || body_hair(i.h) || (s.keep_face_colours && face_colour_piece(i.h, k)) || chosen_eye;
+        if (!i.h || (!keep_piece && (unwanted(i.h, d, s, k) || has(d.core, i.h) || (has(LUCIA_BODY, i.h) && !body_shape(i.h)) || in(tables::HEADS, i.h) || in(tables::BODY_MESHES, i.h))))
             continue;
         if (!seen.insert(i.h).second)
             continue;
         // where two pieces want one place the game keeps the later one: her look, then the donor's body, then her clothes
         (clothing(i.h) ? clothes : out).push_back(i);
     }
-    for (const auto& i : body)
-        if (!face_hair(i.h))  // her brows and lashes are the game's: with the natural ones stripped and the donor's left off she had none
+    if (chosen_eyes)  // a chosen eye look (the game's or a mod's eye colour) takes the donor's eye look's place
+        std::erase_if(out, [&](const Item& i) { return i.h == LUCIA_EYES || i.h == d.face; });
+    for (const auto& i : body) {
+        if (chosen_eyes && (i.h == d.face || eye_piece(i.h, k)))
+            continue;
+        if (!(s.keep_face_colours ? face_hair_piece(i.h, k) : face_hair(i.h)))  // her brows, lashes and colours are the game's: with the natural ones stripped and the donor's left off she had none
             d.under.count(i.h) ? void(out.insert(out.begin(), i)) : out.push_back(i);
+    }
     // a made-up pair stands in for the natural brows and lashes, as the game has it (the pair may come from her memory)
     const auto made_up = [&](int kind) { return std::any_of(out.begin(), out.end(), [&](const Item& i) { return k.of(i.h) == kind; }); };
     if (made_up(15) && made_up(16))
@@ -292,12 +334,12 @@ struct Learner {
     double since = 0;
     std::map<int, Item> settling;
     void forget() { known = false; }
-    static std::map<int, Item> looks(const Row& r, const Donor& d, const Kinds& k)
+    static std::map<int, Item> looks(const Row& r, const Donor& d, const Kinds& k, bool keep_face_colours = true)
     {
         std::map<int, Item> m;
         for (const auto& i : r) {
             int kind;
-            if (choice(i, d, k, kind))
+            if (choice(i, d, k, kind, keep_face_colours))
                 m[kind] = i;
         }
         return m;
@@ -310,11 +352,11 @@ struct Learner {
                clothes_of(r) == clothes;
     }
     // True when the memory changed. A change must stay on her for 2 s (a try-on that is put back is not learned).
-    bool observe(const Row& r, uint32_t epoch, double now, const Donor& d, const Kinds& k, Memory& m, std::string* said = nullptr)
+    bool observe(const Row& r, uint32_t epoch, double now, const Donor& d, const Kinds& k, Memory& m, std::string* said = nullptr, bool keep_face_colours = true)
     {
         if (!has(r, d.head) || !has(r, d.upper))
             return known = false;
-        const auto cur = looks(r, d, k);
+        const auto cur = looks(r, d, k, keep_face_colours);
         if (!trusted(r, epoch, d)) {
             clothes = clothes_of(r), load = epoch, known = true, since = now, settling = cur, look = cur;
             // Something new to us that came with other clothes (a salon's cape, a load): learned below if it stays.

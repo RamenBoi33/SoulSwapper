@@ -1273,6 +1273,7 @@ int main(int c, char** a)
     g_host = vise::Host(&host);
     OK(read_data());
     read_ini(true);
+    OK(g_cfg.rule.keep_face_colours);
     read_people();
     set_shape();
     OK(g_people.size() == 6 && g_people[1].plain && g_look == "salon" && g_shape_of == "salon" && iris::want == 0x525E45);

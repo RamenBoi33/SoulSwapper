@@ -84,6 +84,7 @@ normal Lucia** takes everything off.
 - An update never touches the characters or women you saved. The ones that come with the mod have their own folder, `default_people`. If
   you change one, your version is kept in `people` and is the one used. If you remove one, she stays removed.
 - **Works with LarpMoreBetter.** Both can be on together, thanks to **albert79711**.
+- **Works with Leonida Outfitters.** Eye and eyebrow colours chosen there (and the game's own shop previews) stay on Lucia. `keep_face_colours = 0` in `soulswapper.ini` restores the old behaviour.
 - Soul Swapper and the Modmee Character Editor cannot be on together.
 
 ## Help

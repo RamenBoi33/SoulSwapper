@@ -13,6 +13,7 @@
 #include <vise_game.hpp>
 #include <windows.h>
 #include <tlhelp32.h>
+#include <share.h>
 #include <array>
 #include <atomic>
 #include <cmath>
@@ -24,6 +25,7 @@
 #include <functional>
 #include <mutex>
 #include <sstream>
+#include <utility>
 #include "controls.hpp"
 #include "game_owned.hpp"
 #include "iris_any.hpp"
@@ -75,6 +77,7 @@ std::string trim(std::string s)
     return a == std::string::npos ? "" : s.substr(a, s.find_last_not_of(" \t\r\n") - a + 1);
 }
 void set_shape();
+void write_memory();
 // The two keys of the mod, set in soulswapper.ini: a key code in the low 16 bits, Shift / Ctrl / Alt above it. 0: no key.
 constexpr uint32_t KEY_SHIFT = 1u << 16, KEY_CTRL = 1u << 17, KEY_ALT = 1u << 18;
 uint32_t key_of(std::string s);
@@ -122,6 +125,8 @@ void read_ini(bool first)
             c.enabled = val != "0";
         else if (key == "hide_tattoos")  // (till 0.9.13 "tattoos", which hid them on every install: not read any more)
             c.rule.hide_tattoos = val == "1";
+        else if (key == "keep_face_colours")  // (Leonida Outfitters and the game own eye and brow colours)
+            c.rule.keep_face_colours = val != "0";
         else if (key == "menu_camera")
             c.camera = val != "0";
         else if (key == "menu_key" || key == "add_key") {
@@ -141,11 +146,22 @@ void read_ini(bool first)
         }
     }
     g_cfg = c;
+    if (c.rule.keep_face_colours) {
+        bool dropped = false;
+        for (const int k : {8, 10})
+            dropped = g_memory.look.erase(k) > 0 || dropped;
+        if (dropped && !first)
+            write_memory(), ++g_rev;
+    }
     if (!first)
         set_shape();
     ++g_rev;
-    logf("settings %s: enabled %d, tattoos hidden %d, %zu pieces never on, %zu proportions of yours over %zu of hers", first ? "read" : "read again", c.enabled, c.rule.hide_tattoos,
-         c.rule.drop.size(), c.sliders.size(), g_body.size());
+    if (first)
+        logf("settings read: enabled %d, tattoos hidden %d, eye and brow colours kept %d, %zu pieces never on, %zu proportions of yours", c.enabled, c.rule.hide_tattoos,
+             c.rule.keep_face_colours, c.rule.drop.size(), c.sliders.size());
+    else
+        logf("settings read again: enabled %d, tattoos hidden %d, eye and brow colours kept %d, %zu pieces never on, %zu proportions of yours over %zu of hers", c.enabled,
+             c.rule.hide_tattoos, c.rule.keep_face_colours, c.rule.drop.size(), c.sliders.size(), g_body.size());
 }
 bool read_data()
 {
@@ -177,7 +193,7 @@ bool read_data()
     while (std::getline(r, l))
         if (sscanf(l.c_str(), "past %x", &h) == 1)
             g_memory.past.insert(h);
-        else if (sscanf(l.c_str(), "%d %x:%x", &kind, &h, &v) == 3 && rule::salon(kind)) {
+        else if (sscanf(l.c_str(), "%d %x:%x", &kind, &h, &v) == 3 && rule::salon(kind, g_cfg.rule.keep_face_colours)) {
             g_memory.look[kind] = {h, v};
             if (g_kinds.of(h) < 0)
                 g_kinds.live[h] = static_cast<uint8_t>(kind);
@@ -1112,7 +1128,7 @@ void look_at(Ped& p, bool played)
     const bool dressed = same_pieces(garments(base), garments(row));
     if (played && p.ptr == player_ptr() && dressed && !g_nude.on && !ask(nat::IS_CUTSCENE_PLAYING)) {  // (not from the menu's copy: she was in no salon)
         std::string said;
-        if (g_learner.observe(row, g_epoch, g_now, g_donor, g_kinds, g_memory, &said)) {
+        if (g_learner.observe(row, g_epoch, g_now, g_donor, g_kinds, g_memory, &said, g_cfg.rule.keep_face_colours)) {
             logf("salon: %s", said.c_str());
             write_memory();
             ++g_rev;
@@ -1524,9 +1540,9 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
         logf("NOT STARTED: this VISE has no game natives or no tick");
         return VISE_ERR_NOT_SUPPORTED;
     }
+    read_ini(true);
     if (!read_data())
         return VISE_ERR_NOT_SUPPORTED;
-    read_ini(true);
     read_people();
     set_shape();
     read_photos();

@@ -570,6 +570,8 @@ void read_places(rule::Kinds& kinds)
             memcpy(&h, g + 0x10 + k * 12, 4), memcpy(&idx, g + 0x14 + k * 12, 4);
             if (g[k] >= 0x80 || !h || idx >= count || !rd(dense + size_t(idx) * 0x58 + 0x18, place))
                 continue;
+            if (place == 0xea24b45e && !rule::clothing(h))
+                kinds.eyes.insert(h);  // eye/face looks: a mod's eye colours are these
             for (const auto& p : LOOK_PLACES)
                 if (p.place == place && kinds.of(h) < 0 && !rule::clothing(h))
                     kinds.live[h] = p.kind;
