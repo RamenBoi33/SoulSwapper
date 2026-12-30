@@ -2,8 +2,8 @@
 
 # Soul Swapper
 
-Give Lucia the head, body and skin of any woman in GTA VI. Hair, makeup, clothes, fat and muscle stay the game's, so
-salons, shops and the gym work as they always do.
+Give Lucia the head, body and skin of any woman in GTA VI, and Jason those of any man. Hair, makeup, clothes, fat and
+muscle stay the game's, so salons, shops and the gym work as they always do.
 
 <p align="center">
 <img src="art/shot-before.webp" width="330" alt="Lucia as the game has her">
@@ -23,16 +23,18 @@ any other game build. It is still experimental.
 
 **Update:** replace `soulswapper.asi` and the `soulswapper\default_people` folder. Leave the rest of `soulswapper` alone:
 it holds everything you saved.<br>
-**Remove:** delete `soulswapper.asi`. Lucia is the game's own again.
+**Remove:** delete `soulswapper.asi`. Lucia and Jason are the game's own again.
 
 ## How to use it
 
 | Key | |
 |---|---|
 | `F5` | Open or close the menu |
-| `F3` | Save the woman nearest to you |
+| `F3` | Save the woman nearest to you, or the nearest man if no woman is near |
+| `Tab` | In the menu: switch between Lucia and Jason (on the slider pages: the next tab) |
 
-The menu works with mouse or keyboard. Drag beside it to turn Lucia, and use the wheel to zoom.
+The menu works with mouse or keyboard. Drag beside it to turn Lucia, and use the wheel to zoom. The steps below are
+Lucia's; [Jason's tab](#jason) works the same way.
 
 <p align="center"><img src="art/shot-main.webp" width="760" alt="The menu, with Lucia beside it"></p>
 
@@ -66,12 +68,24 @@ cellulite, stretch marks and veins. **Eye colour** takes any colour.
 **Save as a new character** keeps the whole look under a name. **Undo** takes back your last changes, and **Back to
 normal Lucia** takes everything off.
 
+### Jason
+
+Jason has a tab of his own in the menu, with his own saved men and characters. What you do there never changes Lucia, and
+both keep their looks whoever you play.
+
+- **Saved men** starts with Jason alone. Stand near a man and save him from there, or search the men of the game.
+- **Body hair** has a tab where Lucia has bounce: chest, legs and armpits. Bring another man's with him, keep Jason's own, or have none.
+- **Eye colour**, the skin sliders and his proportions work as Lucia's do. Areolas, veins, bounce and **Body skin** are hers only.
+- His beard stays the barber's.
+
 ## Good to know
 
 - **Vanilla first.** Soul Swapper adds to the game's own customization and does not replace it. Hair, makeup,
   clothes and tattoos are still done in the game's shops and salons. Modmee is the one that is meant to do everything.
-- **You can change Lucia while you play Jason.** Open the menu as Jason and a copy of her stands beside him until you close it.
-  What you change goes on Lucia herself. The copy does not come during missions and cutscenes, in vehicles or in the water.
+- **You can change the one you are not playing.** Open the other tab and a copy of her, or of him, stands beside you until you
+  close the menu. What you change goes on the real one. The copy does not come during missions and cutscenes, in vehicles or in the water.
+- **Hair and makeup are the game's own.** Up to 0.9.22 the mod remembered Lucia's salon choices and put them back, in every
+  playthrough. `remember_salon = 1` in `soulswapper.ini` brings that back.
 - **Body skin**, on the Skin tab, swaps a woman's body for the classic, toned or heavy one of the same skin tone. A few bodies in
   the game, Lucia's own among them, come in one kind only; the row says so.
 - Lucia keeps her own fat and muscle. To use another woman's build instead, switch on **Her build** on that woman's page.
