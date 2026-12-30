@@ -73,6 +73,8 @@ normal Lucia** takes everything off.
 Jason has a tab of his own in the menu, with his own saved men and characters. What you do there never changes Lucia, and
 both keep their looks whoever you play.
 
+<p align="center"><img src="art/shot-jason.webp" width="760" alt="Jason's tab in the menu, open on his body hair, with Jason beside it"></p>
+
 - **Saved men** starts with Jason alone. Stand near a man and save him from there, or search the men of the game.
 - **Body hair** has a tab where Lucia has bounce: chest, legs and armpits. Bring another man's with him, keep Jason's own, or have none.
 - **Eye colour**, the skin sliders and his proportions work as Lucia's do. Areolas, veins, bounce and **Body skin** are hers only.
@@ -170,3 +172,5 @@ No game files are in this source or in the zip. The tables in `src` are lists of
 - VISE SDK headers by letilav0 (MIT).
 
 Licence: **GPL-3.0-or-later**, see `LICENSE`. If you pass the mod on, pass on this source and these notices too.
+
+<sub>Now with Jason.</sub>
