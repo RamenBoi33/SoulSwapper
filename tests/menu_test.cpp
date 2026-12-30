@@ -78,7 +78,7 @@ void skin_checks()
     g_fake_loaded.insert(100);
     OK(put_in(&G, &L, &P, tex, o) && g_on == three && !g_missing && !g_crowded);
     OK(at(H) == 46 && at(U) == 46 && at(W) == 46 && at(0xa4c3f474) == 51 && at(0xad9c3ca0) == 65 && at(0x4aecc0c7) == 65);
-    OK(o.n == 11 && g_gave == 1 && at(2) == -1 && at(3) == 100 && at(1) == 50 && at(4) == 80 && at(5) == 70 && at(77) == 60);  // the weakest flush gave way, the skin colour did not
+    OK(o.n == 11 && g_set[0].gave == 1 && at(2) == -1 && at(3) == 100 && at(1) == 50 && at(4) == 80 && at(5) == 70 && at(77) == 60);  // the weakest flush gave way, the skin colour did not
     OK(ids[2] == 2 && L.count == 6);  // the game's lists are as they were
     ids[5] = 0x9ff79141;  // her own tan goes when the user wants one, and stays when not
     OK(put_in(&G, &L, &P, tex, o) && at(0x9ff79141) == -1 && at(U) == 46);
@@ -172,7 +172,7 @@ void skin_checks()
         }
         OK(std::fabs(tone::blood_of(-100) + 0.3f) < 1e-6f && std::fabs(tone::blood_of(50) - 0.2f) < 1e-6f && !tone::blood_of(0));
         OK(std::fabs(tone::melanin_of(40) - 0.2f) < 1e-6f && std::fabs(tone::melanin_of(-500) + 1.f) < 1e-6f && std::fabs(tone::melanin_of(-10) + 0.055f) < 1e-6f && !tone::melanin_of(0));
-        tone::g_block = b, tone::values(tone::melanin_of(-20), tone::blood_of(50), tone::cold_of(30), tone::second_of(0.3f));
+        tone::here().block = b, tone::values(tone::melanin_of(-20), tone::blood_of(50), tone::cold_of(30), tone::second_of(0.3f));
         float red = 0, other = 1, dark = 0, plain = 1, mix = 0;
         memcpy(&mix, b->mat[tone::REDS + 2] + 0x84, 4); OK(mix == -2.f && tone::second_of(-0.1f) == 0 && tone::second_of(0) == 0 && tone::second_of(0, 50) == -0.5f && tone::second_of(0.3f, 50) == -2.f && tone::second_of(0, 300) == -1.f);
         memcpy(&red, b->mat[1] + 0x88, 4), memcpy(&other, b->mat[1] + 0x78, 4), memcpy(&dark, b->mat[tone::REDS + 4] + 0x80, 4), memcpy(&plain, b->mat[tone::REDS + 4] + 0x88, 4);
@@ -231,7 +231,7 @@ void skin_checks()
         g_amount[HUE] = 0, g_amount[TONE] = -5;
         OK(put_in(&G, &L, &P, tex, o) && (g_on & bits(TONE)) == bits(TONE) && at(tone::DARK_ID[0]) == 100 && at(tone::DARK_ID[4]) == 100 && at(tone::RED_ID[0]) == -1);
         for (auto& x : g_amount) x = 0;
-        tone::g_block = nullptr, tone::values(0, 0, 0, 0);
+        tone::here().block = nullptr, tone::values(0, 0, 0, 0);
         g_world.layer = &fake_layer;
     }
     // the user's own choice of the game's layers: only what the game's lists hold, where it belongs, at the user's strength
@@ -264,12 +264,26 @@ void skin_checks()
     OK(ask(11).count == 4 && ask(22).count == 4 && ask(22).data[0] == 3 && ask(10).count == 2);  // the upper body asks for the head's tan too
     names.count = 80; OK(ask(11).data == own); names.count = 10;
     // the sorter: Lucia's model only
-    g_models[0] = 500, g_models[1] = 501;
+    g_set[0].models[0] = 500, g_set[0].models[1] = 501;
     const auto sorted = [&](uint64_t model) { f.r = {reinterpret_cast<uint64_t>(&P), reinterpret_cast<uint64_t>(&L), 0, reinterpret_cast<uint64_t>(&G)}, f.a5 = tex, f.a6 = model; sort_cb(&f.r); return reinterpret_cast<List*>(f.r.r8); };
     OK(sorted(7) == &L && sorted(0) == &L);
     { std::vector<Complexion> v; OK(complexion_of(7, v) && !v.empty()); }  // ... and everybody else's is only looked at
     OK(sorted(500) != &L && sorted(501)->count == sorted(500)->count && reinterpret_cast<List*>(f.r.r9)->count == sorted(500)->count);
-    for (auto& x : g_amount) x = 0;
+    {   // Jason's skin beside hers: his model, his pieces, his strengths and his own layers of colour; neither gets the other's
+        g_set[1].models[0] = 600;
+        { const Side one(1); skin::body(110, 111, 122); OK(!any() && sorted(600) == &L && ask(111).data == own); }
+        OK(ask(11).count == 4 && sorted(500) != &L);
+        { const Side one(1); g_amount[CELLULITE] = 30; }
+        const auto pct_of = [&](uint64_t model, uint32_t id) { const List* a = sorted(model); const auto* p = reinterpret_cast<const List*>(f.r.r9); for (uint32_t i = 0; a != &L && i < a->count; ++i) if (a->data[i] == id) return static_cast<int>(p->data[i]); return -1; };
+        OK(pct_of(600, 0xa4c3f474) == 30 && pct_of(500, 0xa4c3f474) == 51 && pct_of(600, 0xad9c3ca0) == -1 && g_amount[CELLULITE] == 51);
+        OK(ask(122).count == 2 && ask(111).data == own && ask(22).count == 4);
+        for (auto& x : g_amount) x = 0;
+        OK(sorted(500) == &L && pct_of(600, 0xa4c3f474) == 30);
+        for (int z = 0; z < 5; ++z) OK(tone::dark_id(z, 0) == tone::DARK_ID[z] && tone::dark_id(z, 1) != tone::DARK_ID[z] && id_of({0, z, TONE}, g_set[1]) == tone::dark_id(z, 1));
+        for (int i = 0; i < tone::ALL; ++i) for (int k = 0; k < tone::ALL; ++k) OK(tone::id_at(i, 1) != tone::id_at(k, 0));
+        { const Side one(1); for (auto& x : g_amount) x = 0; g_dirty = false; }
+        g_set[1].models[0] = 0;
+    }
     OK(sorted(500) == &L && ask(11).data == own && !skin::g_faults);
     g_world = old, g_shelf = nullptr, g_dirty = false;
     // a woman's zones keep their own strengths: Vicki's freckles are 30 on her face and 100 on her body
@@ -412,10 +426,10 @@ void tab_checks(const std::filesystem::path& out)
     keys({VK_RETURN});
     OK(g_look == "lucia" && g_shape_of == "lucia" && g_plain && g_shape.empty() && !skin::any() && iris::want < 0 && !g_model_word && !g_have.ready && all_plain());
     OK(!jiggle::any() && !skin::g_pick[skin::PICK_FLUSH][1] && !skin::g_amount[skin::FLUSH] && g_sliders.empty());
-    OK(g_donor.ready() && g_donor.off.count(g_salon.head) && !g_worn_ever.count(PLAIN_HEAD));
+    OK(g_donor.ready() && g_donor.off.count(g_salon.head) && !g_worn_ever.count(LUCIA_WHO.head));
     hold_donor(); OK(g_have.ready && donor_here());
     const Row want = wanted({{g_salon.head, 1}, {0x0493f95d, 1}, {0x02b84ee7, 0x44e21c90}});
-    OK(rule::has(want, PLAIN_HEAD) && rule::has(want, 0x492eee75) && !rule::has(want, g_salon.head) && rule::has(want, 0x0493f95d));  // her shape stays: it is how fat she is
+    OK(rule::has(want, LUCIA_WHO.head) && rule::has(want, 0x492eee75) && !rule::has(want, g_salon.head) && rule::has(want, 0x0493f95d));  // her shape stays: it is how fat she is
     picture((out / "menu_main.txt").string().c_str());
     g_look = "x", g_donor = g_salon, read_people(), set_shape(); OK(g_look == "lucia" && g_plain);  // the next start of the game
     use_donor(g_salon, 2), g_look = g_shape_of = "salon", set_shape(), save_active(); OK(!g_plain && !g_shape.empty());
@@ -469,7 +483,7 @@ void others_checks()
         OK(rule::has(nude(on), 0x22a15897) == rule::has(nude(wanted({head})), 0x22a15897));
         OK(active_text().find("keep 535c3858:44e21c90 6a110f78") != std::string::npos);
         g_lucia_own.off.clear(), use_donor(g_lucia_own, 0);    // also on Lucia herself
-        OK(rule::has(wanted({{PLAIN_HEAD, 1}}), 0x535c3858));
+        OK(rule::has(wanted({{LUCIA_WHO.head, 1}}), 0x535c3858));
         use_donor(donor, g_kit);
         g_donor.core.push_back({0x9187134f, people::BASE});    // a layer of this woman's own at a place goes before a kept one
         keep_piece({0x22222222, people::BASE, place_now(0x9187134f)});
@@ -671,7 +685,7 @@ void shape_checks()  // Lucia's own fat (0.9.16: gone when dressed, there when b
     }
     g_cfg.rule.drop.insert(own); OK(shapes(wanted(w)) == 0); g_cfg.rule.drop.erase(own);  // the user's list still rules
     g_lucia_own.off.clear(), use_donor(g_lucia_own, 0);  // and on Lucia herself
-    OK(rule::has(wanted({{PLAIN_HEAD, 1}, c, {own, people::BASE}}), own));
+    OK(rule::has(wanted({{LUCIA_WHO.head, 1}, c, {own, people::BASE}}), own));
     g_her_shape = {}, use_donor(donor, g_kit);
 }
 void nude_checks()
@@ -922,12 +936,12 @@ vise_status_t copy_call(void*, uint64_t native, vise_native_ctx_v1* c)
         return VISE_OK;
     }
     if (native == V::ENTITY::GET_ENTITY_HEADING) return ret(0);
-    if (native == V::STREAMING::HAS_MODEL_LOADED) { OK(c->args[0] == LUCIA_MODEL); return ret(s.loads); }
+    if (native == V::STREAMING::HAS_MODEL_LOADED) { OK(c->args[0] == rule::who->model); return ret(s.loads); }
     if (native == V::PED::GET_VEHICLE_PED_IS_USING) return c->returns[0] = s.car, c->returns[1] = s.car, c->return_count = 2, VISE_OK;
     if (native == VISE_CREATE_PED) {
-        OK(c->args[0] == LUCIA_MODEL); ++s.made;
+        OK(c->args[0] == rule::who->model); ++s.made;
         s.at = {f(c->args[1]), f(c->args[1] >> 32), f(c->args[2])};
-        const uintptr_t her = g_lucia[0];
+        const uintptr_t her = (g_side ? g_jason : g_lucia)[0];
         if (s.comes) w.put(3, 1, s.at), memcpy(w.peds[3].b + 0x20, &her, 8);
         return ret(1);
     }
@@ -943,8 +957,13 @@ vise_status_t copy_call(void*, uint64_t native, vise_native_ctx_v1* c)
     }
     return ret(0);
 }
-void copy_checks(const std::filesystem::path& out)
+void copy_checks(const std::filesystem::path& out, int side)  // 0: Jason is played and Lucia is shown; 1: the other way round
 {
+    const Side one(side);
+    const int menu_side = std::exchange(g_menu_side, side);
+    g_stage = {}, g_copy_world = {}, g_copy = {}, g_leaving = {};
+    uintptr_t &shown_model = (side ? g_jason : g_lucia)[0], &played_model = (side ? g_lucia : g_jason)[0];
+    const uintptr_t played_was = played_model;
     for (int k = 0; k < copy::NSPOTS; ++k)  // always beside him, whichever way he looks
         for (float a = -3; a < 3.1f; a += 0.5f) {
             const auto p = copy::spot_at({10, 20, 5}, a, k);
@@ -958,7 +977,7 @@ void copy_checks(const std::filesystem::path& out)
     const auto peds = g_peds;
     const auto photos = g_photos;
     const auto nude = g_nude;
-    const uintptr_t lucia = g_lucia[0];
+    const uintptr_t lucia = shown_model;
     const bool loading = g_loading, saving = g_saving, plain = g_plain, enabled = g_cfg.enabled, camera = g_cfg.camera, tag = g_lower_tag;
     {
         const FakeGame game{{{S_ENTITY_TO_GUID.rva, reinterpret_cast<void*>(+[](void* p, vise::NativeHandle* h, int) { *h = {reinterpret_cast<uint64_t>(p), 1}; })}}, 0x0ABC5000};
@@ -969,7 +988,7 @@ void copy_checks(const std::filesystem::path& out)
         const auto who = [&](int i) { return reinterpret_cast<uintptr_t>(&w.peds[i]); };
         const uintptr_t jason = who(0), pool = reinterpret_cast<uintptr_t>(&w.pool), her = reinterpret_cast<uintptr_t>(w.arch[1]);
         memcpy(game.at + RVA_PLAYER_PED, &jason, 8), memcpy(game.at + RVA_PED_POOL, &pool, 8);
-        g_host = vise::Host(&host), g_lucia[0] = her, g_loading = g_saving = false, g_plain = false, g_cfg.enabled = g_cfg.camera = true, g_peds.clear(), g_photos.clear(), g_nude = {}, g_lower_tag = false;
+        g_host = vise::Host(&host), shown_model = her, played_model = reinterpret_cast<uintptr_t>(w.arch[0]), g_loading = g_saving = false, g_plain = false, g_cfg.enabled = g_cfg.camera = true, g_peds.clear(), g_photos.clear(), g_nude = {}, g_lower_tag = false;
         w.put(0, 2, {10, 20, 5}), w.put(1, 1, {40, 20, 5});  // Jason; the game's own Lucia further off
         const auto run = [&](double t, bool open) { for (double e = g_now + t; g_now < e;) g_now += 0.05, copy::tick(open); };
         const auto dressed = [&] { if (!ped_of(who(3), false)) { g_peds.push_back({}); g_peds.back().ptr = who(3), g_peds.back().h = {who(3), 1}, g_peds.back().ours = true; } };
@@ -1010,7 +1029,7 @@ void copy_checks(const std::filesystem::path& out)
         // closed before she came: she is caught and sent away
         s.comes = false, run(0.5, true); OK(g_copy.step == Copy::Come);
         run(0.2, false); OK(g_copy.step == Copy::Late);
-        const uintptr_t late = g_lucia[0];
+        const uintptr_t late = shown_model;
         w.put(3, 1, {8.5f, 20, 5}), memcpy(w.peds[3].b + 0x20, &late, 8), run(0.5, false); OK(!w.slots[3] && g_copy.step == Copy::Off);
         // closed and opened again before she came: the same one is waited for, and she stays
         run(0.3, true), run(0.2, false); OK(g_copy.step == Copy::Late && g_say_until <= g_now);  // ("on her way" is not left standing)
@@ -1036,14 +1055,254 @@ void copy_checks(const std::filesystem::path& out)
         {
             const bool was = g_menu.open;
             g_cfg.camera = false, g_menu.open = g_menu.dirty = true, menu_tick();  // (the page only: no copy is made for it)
-            picture((out / "menu_jason.txt").string().c_str());
+            picture((out / (side ? "menu_lucia_plays.txt" : "menu_jason.txt")).string().c_str());
             g_menu.open = was, g_menu.dirty = true, menu_tick(), g_cfg.camera = true;
         }
         // Lucia is played: no copy, the menu is about her
         memcpy(w.peds[0].b + 0x20, &her, 8); OK(test_row().act == A_TRY && test_row().value == "play as shown"); g_menu.page = page; run(1, true); OK(s.made == all && shown() == who(0));
         run(0.1, false), g_copy = {}, g_leaving = {};
     }
-    g_host = before, g_peds = peds, g_photos = photos, g_nude = nude, g_lucia[0] = lucia, g_loading = loading, g_saving = saving, g_plain = plain, g_cfg.enabled = enabled, g_cfg.camera = camera, g_lower_tag = tag;
+    g_host = before, g_peds = peds, g_photos = photos, g_nude = nude, shown_model = lucia, played_model = played_was, g_menu_side = menu_side, g_loading = loading, g_saving = saving, g_plain = plain, g_cfg.enabled = enabled, g_cfg.camera = camera, g_lower_tag = tag;
+}
+std::map<std::string, std::string> files_of(const fs::path& dir)
+{
+    std::map<std::string, std::string> v;
+    std::error_code ec;
+    for (const auto& e : fs::recursive_directory_iterator(dir, ec))
+        if (e.is_regular_file() && e.path().string().find("jason") == std::string::npos) v[e.path().string()] = slurp(e.path());
+    return v;
+}
+skin::Set& g_set_of(int side) { return skin::g_set[side]; }
+void jason_checks(const std::filesystem::path& out)
+{
+    // the words
+    const std::string lucias = worded("Lucia's own: her head is on her now.");
+    OK(lucias == "Lucia's own: her head is on her now.");
+    const auto hers = files_of(g_dir);
+    const std::string her_text = active_text(), her_look = g_look;
+    const auto her_people = g_people.size();
+    const auto her_donor = g_donor.core;
+    const int skin_was = skin::g_amount[skin::TONE], eyes_was = iris::want;
+    const auto near_was = g_near;
+    {
+        const Side one(1);
+        OK(worded("Lucia's own: her head is on her now.") == "Jason's own: his head is on him now." && worded("Save her as a new character") == "Save him as a new character");
+        OK(worded("The women she likes herself, hers. Turn her   wheel") == "The men he likes himself, his. Turn him   wheel" && worded("other, there, hermit") == "other, there, hermit");
+        read_memory(), read_people(), set_shape();
+        OK(g_people.size() == 1 && g_people[0].plain && g_people[0].name == "Jason himself" && g_look == "jason" && g_shape_of == "jason" && untouched() && g_plain && g_worn_ever.empty());
+        // his row as the game has it: Jason himself is all the game's, not a piece more or less
+        const Row game{{0x025f155a,0x44e21c90},{0x0a10293e,0x44e21c90},{0x1aa4451f,0x44e21c90},{0x1f9f4954,0x44e21c90},{0x1ffa54dc,0x44e21c90},{0x25789079,0x44e21c90},{0x32fe9e34,0x44e21c90},{0x33e43138,0x44e21c90},{0x38c92bd2,0x44e21c90},{0x3d95302f,0x44e21c90},{0x404369b4,0x44e21c90},{0x4763f298,0x44e21c90},{0x55a08b23,0x44e21c90},{0x5d08bce5,0x44e21c90},{0x6042df35,0x44e21c90},{0x683e9b0a,0x44e21c90},{0x6f26d753,0x44e21c90},{0x76978833,0x44e21c90},{0x7d49e472,0x339ebdba},{0x879757f2,0x44e21c90},{0x90355d25,0x44e21c90},{0x9092f625,0x44e21c90},{0x97cea2b6,0x44e21c90},{0x9b355f82,0x44e21c90},{0x9bb292b4,0x44e21c90},{0xaf03009b,0x44e21c90},{0xaf85056d,0x44e21c90},{0xb543c553,0x44e21c90},{0xb9bab173,0x44e21c90},{0xbb795106,0x44e21c90},{0xbdbfef4d,0x44e21c90},{0xbf43d9dd,0x44e21c90},{0xc8c73da0,0x44e21c90},{0xca00e972,0x44e21c90},{0xcce8414e,0x44e21c90},{0xddad5194,0x44e21c90},{0xf454bfe1,0x6d3254dc},{0xfd3a4de7,0x1e2f0834}};
+        OK(same_pieces(wanted(game), game) && !rule::foreign(game) && rule::foreign({{0x144e6ee3, 1}}));
+        OK(rule::own_whole(game));
+        // who can be used
+        const uint32_t up = tables::UPPER[5];
+        uint32_t low = 0, head = tables::HEADS[7];
+        for (const uint32_t h : tables::BODY_MESHES) if (!low && !rule::in(tables::UPPER, h) && !rule::has(JASON_ALL, h) && !rule::has(LUCIA_BODY, h) && anatomy::man_piece_for(h) != anatomy::JASON_PIECE) low = h;  // (a skin colour not his: his piece changes)
+        people::Person man;
+        man.file = "man-1", man.name = "Vince", man.model = tables::MEN[3].model, man.stature = 1.44f;
+        man.items = {{head, people::BASE, people::P_HEAD}, {up, people::BASE, people::P_UPPER}, {low, people::BASE, people::P_LOWER}, {0x11110001, people::BASE, people::P_FACE}, {0x9bb292b4, people::BASE, people::P_TEETH},
+                     {0x83675bce, people::BASE, 0x775184b7}, {0x11110002, people::BASE, 0xc551e613}, {0x11110003, people::BASE, 0x44d2709f}, {0x11110004, people::BASE, 0x435c1aa9}, {tables::CLOTHES[9], people::BASE, 0x1b3e549c}};
+        OK(people::allowed(man).empty());
+        // a man of no list: the game has said that he is one, and all the rest is asked of him as of any
+        { auto x = man; x.model = 0x1234567890ull, x.male = true; OK(people::allowed(x).empty()); std::ostringstream o; people::write(o, x); std::istringstream i(o.str()); OK(people::read(i).male); x.stature = 1.2f; OK(!people::allowed(x).empty()); x.stature = 0; OK(!people::allowed(x).empty()); x.stature = 1.44f, x.items.push_back({tables::CHILD[4], 1, 0}); OK(!people::allowed(x).empty()); }
+        for (const uint64_t m : tables::MEN_UNSURE) { auto x = man; x.model = m, x.male = true; OK(!people::allowed(x).empty() && !people::listed(m, true)); }
+        for (const uint64_t m : tables::CHILD_MODELS) { auto x = man; x.model = m, x.male = true; OK(!people::allowed(x).empty()); }
+        { auto x = man; x.model = 0x1234567890ull; OK(!people::allowed(x).empty()); x.model = tables::WOMEN[3].model; OK(!people::allowed(x).empty()); x.female = true; OK(!people::allowed(x).empty()); }
+        { auto x = man; x.model = tables::CHILD_MODELS[2]; OK(!people::allowed(x).empty()); x = man, x.items.push_back({tables::CHILD[4], 1, 0}); OK(!people::allowed(x).empty()); }
+        for (const float tall : {0.f, 1.1f, 1.28f, 2.f, NAN}) { auto x = man; x.stature = tall; OK(!people::allowed(x).empty()); }
+        for (const auto& w : tables::MEN) { OK(!std::binary_search(std::begin(tables::CHILD_MODELS), std::end(tables::CHILD_MODELS), w.model) && !people::woman(w.model)); }
+        OK(std::is_sorted(std::begin(tables::MEN), std::end(tables::MEN), [](const auto& a, const auto& b) { return a.model < b.model; }));
+        { std::ostringstream o; people::write(o, man); std::istringstream i(o.str()); const auto x = people::read(i); OK(x.items == man.items && people::allowed(x).empty()); }
+        man.skin = {{skin_tables::FLUSH_1[1], 1, 40}}, man.bring[3] = false, g_people.push_back(man);
+        // his head and body on Jason; hair, beard, body hair, brows, clothes and a tattoo stay Jason's
+        const auto d = donor_of(man, false);
+        OK(d.ready() && d.head == head && d.upper == up && d.lower == low && d.face == 0x11110001 && rule::has(d.core, 0xbf43d9dd) && !rule::has(d.core, 0xadb206b7) && !rule::has(d.core, 0x83675bce) && !rule::has(d.core, 0x11110003));
+        use_donor(d, 1), g_look = g_shape_of = man.file, g_have.ready = true; OK(!untouched() && !g_plain && g_worn_ever.count(head));
+        uint32_t ink = 0;
+        for (size_t i = 0; i < std::size(tables::LOOK); ++i) if (!ink && tables::LOOK_KIND[i] == 21) ink = tables::LOOK[i];
+        Row dressed = game; dressed.push_back({ink, 1});
+        Row w = wanted(dressed);
+        for (const uint32_t h : JASON_WHOLE) OK(!rule::has(w, h));
+        for (const uint32_t h : {head, up, low, 0x11110001u, ink, 0x025f155au, 0x5d08bce5u, 0xc8c73da0u, 0x38c92bd2u, 0x9092f625u, 0xbb795106u, 0xca00e972u, 0x7d49e472u}) OK(rule::has(w, h));
+        for (const auto& i : game) if (rule::clothing(i.h)) OK(rule::has(w, i.h));
+        OK(!rule::has(w, 0x83675bce) && !rule::has(w, 0x11110003) && !rule::has(w, tables::CLOTHES[9]) && same_pieces(wanted(w), w) && hair_right(w, wanted(w)));
+        // his body hair by its switch; the beard is the barber's, whatever is switched on
+        const auto count = [](const Row& r, int z) { return hair_in(r, z).size(); };
+        const Row chest = hair_in(game, people::CHEST_HAIR), legs = hair_in(game, people::LEG_HAIR);
+        OK(chest.size() == 2 && legs.size() == 2 && !count(game, people::ARMPIT_HAIR));
+        g_marks_of = man.file; Row b = wanted(w);
+        OK(rule::has(b, 0x83675bce) && rule::has(b, 0x11110002) && count(b, people::CHEST_HAIR) == 2 && !count(b, people::LEG_HAIR) && !rule::has(b, 0x11110003) && !hair_right(w, b) && hair_right(b, wanted(b)));
+        g_tints_of = man.file; b = wanted(b); OK(!rule::has(b, 0x11110003) && !rule::has(b, 0x11110004));
+        // Jason's own over them, none at all, and back: just what he had
+        g_hair.mode[people::CHEST_HAIR] = Hair::OWN; b = wanted(b); OK(same_pieces(hair_in(b, people::CHEST_HAIR), chest) && !rule::has(b, 0x83675bce));
+        g_hair.mode[people::CHEST_HAIR] = Hair::NONE; b = wanted(b); OK(!count(b, people::CHEST_HAIR));
+        g_marks_of.clear(), g_tints_of.clear(), std::fill(std::begin(g_hair.mode), std::end(g_hair.mode), 0);
+        b = wanted(b); OK(same_pieces(b, w)); b = wanted(b); OK(same_pieces(b, w) && !g_hair.any());
+        // a beard from the barber, or none: always as the game has it
+        const uint32_t beard = [] { for (size_t i = 0; i < std::size(tables::LOOK); ++i) if (tables::LOOK_KIND[i] == 3) return tables::LOOK[i]; return 0u; }();
+        const auto beards = [](const Row& r) { Row v; for (const auto& i : r) if (people::hair_zone(place_now(i.h)) == people::BEARD || (g_kinds.of(i.h) >= 3 && g_kinds.of(i.h) <= 6)) v.push_back(i); return v; };
+        Row barber = w; for (const auto& i : beards(w)) std::erase_if(barber, [&](const Item& x) { return x.h == i.h; });
+        OK(beards(wanted(barber)).empty() && zone_of(beard) < 0);
+        barber.push_back({beard, 3}); OK(rule::has(wanted(barber), beard) && hair_right(barber, wanted(barber)));
+        OK(!rule::salon(3) && !rule::salon(6) && rule::salon(0));
+        OK(!rule::Learner::looks(barber, g_donor, g_kinds).count(3));
+        // the nude view: all but his clothes, his own piece kept (or the one of another man's skin colour), nothing of Lucia's
+        // undressed skin; and Lucia keeps her clothes on meanwhile, the other way round too
+        {
+            OK(anatomy::man_piece_for(0x25789079) == anatomy::JASON_PIECE && anatomy::man_piece_for(0x316cc30d) == 0x557eea34);
+            OK(anatomy::man_piece_for(0x2199dbd1) == anatomy::JASON_PIECE && anatomy::man_piece_for(0x53a75c53) == anatomy::JASON_PIECE);  // Donnie, Randy, Cal: a little lighter than him, his own (the light one was far too light)
+            OK(anatomy::man_piece_for(0x117e020c) == 0x0e675c06 && anatomy::man_piece_for(0x02548130) == 0x0e675c06);  // a body as light as the light piece: that one
+            OK(anatomy::man_piece_for(0x12345678) == anatomy::JASON_PIECE && rule::anatomy_piece(0x1d30f999) && !garment(anatomy::JASON_PIECE));
+            g_nude = {}, g_nude_now = true, g_nude_side = 1;
+            Ped p; p.ptr = 91, p.on = -1;
+            const Row bare = wanted(for_menu(p, true, w));
+            const uint32_t his = anatomy::man_piece_for(low);  // that man's skin colour is not Jason's: another piece
+            OK(his != anatomy::JASON_PIECE && g_nude.on && rule::has(bare, his) && !rule::has(bare, anatomy::JASON_PIECE) && rule::has(bare, head) && rule::has(bare, low) && rule::has(bare, ink) && rule::has(bare, 0xc8c73da0));
+            {   // switched to that man while bare: the row has Jason's body and piece yet, his piece is the new man's colour
+                Row jr; for (const auto& i : w) jr.push_back(i.h == low ? Item{0x25789079, i.v} : i);
+                jr.push_back({anatomy::JASON_PIECE, 0x2a7a13a4});
+                const Row nb = wanted(for_menu(p, true, jr));
+                OK(rule::has(nb, his) && !rule::has(nb, anatomy::JASON_PIECE) && rule::has(nb, low));
+            }
+            for (const auto& i : w) if (rule::clothing(i.h)) OK(!rule::has(bare, i.h));
+            for (const uint32_t h : {anatomy::LUCIA_NIPPLES, anatomy::LUCIA_BODY_HAIR, 0x7998a2d4u, 0x22a15897u}) OK(!rule::has(bare, h));
+            { const Side her(0); Ped q; q.ptr = 92, q.on = -1; const Row r{{0x144e6ee3, 1}, {tables::CLOTHES[0], 2}}; OK(for_menu(q, true, r) == r && !g_nude.on); }
+            g_nude.id = 5, p.on = 5;
+            OK(same_pieces(wanted(for_menu(p, true, bare)), bare));
+            g_nude_now = false;
+            const Row back = wanted(for_menu(p, true, bare));
+            OK(same_pieces(back, w));
+            p.on = 6; OK(for_menu(p, true, back) == back && !g_nude.on);
+            g_nude_now = true, g_nude_side = 0; OK(for_menu(p, true, w) == w && !g_nude.on);  // her tab's view: he stays dressed
+            g_nude = {}, g_nude_now = false;
+        }
+        // the copy is made with a fresh Jason's hair: his own goes on it
+        g_hair.own[people::CHEST_HAIR] = {{0x83675bce, 3}}; OK(rule::has(wanted(game, From::Copy), 0x83675bce)); g_hair = {};
+        // what is kept of it is in his own folder, with an eye colour of his own (0.10.0) and nothing of bounce
+        g_hair.mode[people::LEG_HAIR] = Hair::NONE, g_sliders[0x5a502ae2] = 0.4f, skin::set(skin::TONE, 25), skin::set(skin::CELLULITE, 35), skin::pick(skin::PICK_SPOTS, 0, skin_tables::SPOT_0[2]), skin::set(skin::SPOTS, 60), set_shape(), save_active();
+        OK(g_set_of(0).amount[skin::TONE] == skin_was && g_set_of(1).amount[skin::TONE] == 25);
+        const std::string text = slurp(g_dir / "jason/people/active.txt");
+        OK(text.find("look man-1") != std::string::npos && text.find("hair 1 1") != std::string::npos && text.find("slider 5a502ae2") != std::string::npos);
+        OK(text.find("\ncolour 25 0") != std::string::npos && text.find("\nlayers 0 60") != std::string::npos && text.find("\nhair 3") == std::string::npos);
+        for (const char* no : {"jiggle", "areola", "vein", "body "}) OK(text.find(std::string("\n") + no) == std::string::npos);
+        OK(text.find("\neyes none") != std::string::npos);
+        const std::string saved = character_save("Big Vince");
+        OK(!saved.empty() && fs::exists(g_dir / "jason/characters" / (saved + ".txt")) && g_characters.size() == 1);
+        settings_clear(); OK(!g_hair.any() && g_sliders.empty() && !skin::any());
+        g_look = man.file, g_have.ready = true;
+        { std::istringstream f(slurp(g_dir / "jason/characters" / (saved + ".txt"))); OK(state_use(f, "Big Vince", saved) && !g_change.on && g_hair.mode[people::LEG_HAIR] == Hair::NONE && g_sliders.size() == 1 && skin::g_amount[skin::TONE] == 25 && skin::g_amount[skin::SPOTS] == 60 && skin::g_pick[skin::PICK_SPOTS][0] == skin_tables::SPOT_0[2]); }
+        { std::istringstream f("look man-1\nshape man-1\neyes 112233\ncolour 50 40\njiggle 0 70\nhair 9 1\nhair 3 1\nhair 0 7\nveinbars 50 50 50 50 1\nareola 40\n"); OK(state_use(f, "Odd", "") && !g_hair.any() && skin::g_amount[skin::TONE] == 50 && !skin::g_amount[skin::VEINS] && !skin::g_amount[skin::AREOLA] && g_set_of(0).amount[skin::TONE] == skin_was && iris::want == 0x112233); }
+        { const Side her(0); OK(iris::want == eyes_was); }  // his eye colour is his: hers stays
+        {   // a colour of his: in his file, and his own again from a file of his that has none
+            iris::wish(0x336699), save_active(); OK(slurp(g_dir / "jason/people/active.txt").find("\neyes 336699") != std::string::npos);
+            { const Side her(0); OK(iris::want == eyes_was && slurp(g_dir / "people/active.txt").find("eyes 336699") == std::string::npos); }
+            std::istringstream f("look man-1\nshape man-1\ncolour 50 40\n"); OK(state_use(f, "Old", "") && iris::want == -1);
+        }
+        // his pages
+        g_menu_side = 1, g_menu.page = Page::Main, g_menu.back.clear(), g_menu.cur = 0, g_cfg.camera = false;
+        const bool was_open = std::exchange(g_menu.open, true);
+        menu_tick();
+        const auto words = [](const char* page) {
+            for (const auto& r : g_menu.rows) {
+                std::string t = " " + r.text + " | " + r.value + " ";
+                printf("    [%s] %s%s\n", page, r.text.c_str(), r.value.empty() ? "" : (" -- " + r.value).c_str());
+                for (char& c : t) c = isalpha(static_cast<unsigned char>(c)) ? static_cast<char>(tolower(c)) : ' ';
+                for (const char* no : {" her ", " hers ", " she ", " lucia ", " woman ", " women ", " areola", " vein", " breast", " beard", " bounce "})
+                    OK(t.find(no) == std::string::npos);
+            }
+            if (*row_help(g_menu.rows[g_menu.cur])) printf("    [%s] help: %s\n", page, worded(row_help(g_menu.rows[g_menu.cur])).c_str());
+        };
+        words("main"), picture((out / "menu_j_main.txt").string().c_str());
+        OK(std::any_of(g_menu.rows.begin(), g_menu.rows.end(), [](const MenuRow& r) { return r.act == A_EYES && r.value == "his own"; }));
+        to(A_EYES), keys({VK_RETURN}); OK(g_menu.page == Page::Eyes); words("eyes"), picture((out / "menu_j_eyes.txt").string().c_str());
+        {   // his colour changes as often as it is changed: the bars, a ready-made one, his own and back
+            const float s2 = at::scale(g_view_h);
+            int seen[6] = {}, n = 0;
+            for (const float x : {300.f, 0.f, 150.f}) {
+                push_mouse(In::Down, (at::BAR + x) * s2 / g_view_w, (at::ROWS + at::LINE * 2 + 12) * s2 / g_view_h), menu_tick();
+                push_mouse(In::Up, 0, 0), menu_tick(); seen[n++] = iris::want;
+            }
+            OK(seen[0] != seen[1] && seen[1] != seen[2] && seen[2] == g_menu.rgb);
+            keys({VK_RIGHT}); OK(iris::want == g_menu.rgb && iris::want != seen[2]);
+            to(A_PRESET), keys({VK_RETURN}); OK(iris::want == PRESETS[0].rgb);
+            to(A_EYES_OFF), keys({VK_RETURN}); OK(iris::want == -1);
+            keys({VK_RETURN}); OK(iris::want == PRESETS[0].rgb);
+            to(A_MIX), keys({VK_LEFT}); OK(iris::want == g_menu.rgb && iris::want != PRESETS[0].rgb);
+            { const Side her(0); OK(iris::want == eyes_was); }
+            iris::wish(-1);
+            {  // the presets of his own eyes piece: emptied for a colour, given back as they were, everything else left alone
+                struct Prop { uint32_t key, type, cap, count; const uint32_t* v; };
+                static_assert(sizeof(Prop) == 0x18);
+                const uint32_t eye = 0xa1c395d3, other = 1;
+                Prop p[4] = {{0x2d497cdb, 0, 1, 1, &other}, {0x60a7ec66, 0, 1, 1, &eye}, {0xa9473ab4, 0, 1, 1, &other}, {0xc5984846, 0, 2, 2, &eye}};
+                uint8_t rec[0x58]{};
+                const Prop* at = p;
+                const uint16_t n = 4;
+                memcpy(rec + 0x30, &at, 8), memcpy(rec + 0x38, &n, 2);
+                const auto r = reinterpret_cast<uintptr_t>(rec);
+                namespace pre = iris::preset;
+                OK(pre::put(r, false) == 0 && p[1].count == 1 && p[3].count == 2);  // nothing was hidden: nothing to give back
+                OK(pre::put(r, true) == 2 && !p[1].count && !p[3].count && p[0].count == 1 && p[2].count == 1);
+                OK(pre::put(r, true) == 0);  // twice: what it had is not forgotten
+                OK(pre::put(r, false) == 2 && p[1].count == 1 && p[3].count == 2 && p[1].v == &eye && p[1].key == 0x60a7ec66);
+                OK(pre::put(r, false) == 0);
+                OK(pre::put(0, true) == -1 && pre::put(0x10, true) == -1);
+                pre::had[0] = pre::had[1] = 0;
+                iris::wish(0x112233), pre::tick(); OK(!pre::hidden && !pre::owed);  // no game: nothing is done, and it is tried again
+                iris::wish(-1);
+            }
+        }
+        keys({VK_ESCAPE}); OK(g_menu.page == Page::Main);
+        to(A_PEOPLE), keys({VK_RETURN}), words("men"), picture((out / "menu_j_people.txt").string().c_str());
+        to(A_OPEN, "man-1"), keys({VK_RETURN}), words("man"), picture((out / "menu_j_man.txt").string().c_str());
+        for (int part = 0; part < 4; ++part) to_arg(A_COPY, part), printf("    help: %s\n", row_help(g_menu.rows[g_menu.cur]));
+        g_tints_of.clear(), to_arg(A_COPY, 3), keys({VK_RETURN}); g_change = {}; OK(g_tints_of == "man-1" && person("man-1")->bring[3] && skin::g_amount[skin::FLUSH] == 40 && !g_set_of(0).amount[skin::FLUSH]);
+        keys({VK_RETURN}); OK(g_tints_of.empty());
+        to_arg(A_COPY, 2), keys({VK_RETURN}), keys({VK_RETURN}); OK(g_marks_of == "man-1");
+        keys({VK_ESCAPE, VK_ESCAPE}), to(A_BODY), keys({VK_RETURN}); OK(g_menu.page == Page::Sliders); g_menu.tab = 0, menu_rows();
+        for (int k = 0; k < tabs(); ++k) words(tab_name(k)), keys({VK_TAB});
+        OK(g_menu.tab == 0 && g_menu.page == Page::Sliders);  // round, over all of them
+        g_menu.tab = BOUNCE_TAB, menu_rows(), to_arg(A_HAIR, people::CHEST_HAIR); OK(g_menu.rows[g_menu.cur].value == "Vince");
+        picture((out / "menu_j_hair.txt").string().c_str());
+        keys({VK_RIGHT}); OK(g_hair.mode[people::CHEST_HAIR] == Hair::OWN && g_menu.rows[g_menu.cur].value == "Jason's own");
+        keys({VK_RIGHT}); OK(g_hair.mode[people::CHEST_HAIR] == Hair::NONE && g_menu.rows[g_menu.cur].value == "none");
+        keys({VK_DELETE}); OK(g_hair.mode[people::CHEST_HAIR] == Hair::AS_IS);
+        g_menu.tab = SKIN_TAB, menu_rows(), to_arg(A_SKIN_SET, skin::WARM), keys({VK_RIGHT}); OK(skin::g_amount[skin::WARM] == 45 && !g_set_of(0).amount[skin::WARM]);  // (40 of the file above)
+        picture((out / "menu_j_skin.txt").string().c_str());
+        {   // each tab has its button, and the mouse gets to the one that is drawn
+            const std::string drawn = slurp(out / "menu_j_skin.txt");
+            const float s = at::scale(g_view_h);
+            for (int k = 0; k < tabs(); ++k) {
+                std::string t = tab_name(k);
+                for (char& c : t) c = static_cast<char>(toupper(c));
+                OK(drawn.find(" " + t + "\n") != std::string::npos);
+                const float x = at::X + 8 + (at::W - 16) / tabs() * (k + 0.5f);
+                for (const In what : {In::Move, In::Down, In::Up}) push_mouse(what, x * s / g_view_w, (at::ROWS + at::LINE / 2) * s / g_view_h);
+                g_now += 0.05, menu_tick(); OK(g_menu.tab == k);
+            }
+            g_menu.tab = SKIN_TAB, menu_rows(), to_arg(A_SKIN_SET, skin::WARM);
+        }
+        keys({VK_DELETE}); OK(!skin::g_amount[skin::WARM]);
+        keys({VK_ESCAPE}); OK(g_menu.page == Page::Main);
+        to(A_PEOPLE), keys({VK_RETURN}), to(A_FIND), keys({VK_RETURN}); OK(g_menu.rows.size() == 5);
+        words("find"), type("vince"), words("vince"), keys({VK_BACK, VK_BACK, VK_BACK, VK_BACK, VK_BACK});
+        { int n = 0; for (int g = 0; g < women::GROUPS; ++g) n += static_cast<int>(women::of(g, true).size()); OK(n == static_cast<int>(std::size(tables::MEN))); }
+        // the giant tabs: with the Tab key, and with the mouse
+        keys({VK_ESCAPE, VK_ESCAPE}); OK(g_menu.page == Page::Main && g_menu_side == 1);
+        keys({VK_TAB}); OK(g_menu_side == 0);
+        { const Side now(0); OK(g_look == her_look && g_people.size() == her_people && g_menu.rows[1].text == "Saved women"); }
+        const auto click = [&](float x) { const float s = at::scale(g_view_h); for (const In what : {In::Move, In::Down, In::Up}) push_mouse(what, x * s / g_view_w, (at::WHO_Y + 40) * s / g_view_h); g_now += 0.05, menu_tick(); };
+        enter(0), click(at::X + at::WHO_STEP + 90); OK(g_menu_side == 1); enter(1); OK(g_menu.rows[1].text == "Saved men");
+        click(at::X + 90); OK(g_menu_side == 0); enter(0), click(at::X + 90); OK(g_menu_side == 0); enter(1);
+        // back to himself: everything of the man comes off again
+        g_menu_side = 1, g_menu.page = Page::Main, menu_rows(), to(A_RESET), keys({VK_RETURN, VK_RETURN});
+        OK(g_look == "jason" && g_plain && all_plain() && !g_hair.any() && !skin::any() && !untouched() && iris::want == -1);
+        OK(same_pieces(wanted(w), dressed));
+        g_menu.open = was_open, g_menu_side = 0, g_menu.page = Page::Main, g_menu.back.clear(), g_menu.cur = 0, g_change = {}, g_cfg.camera = true;
+    }
+    // nothing of Lucia's was touched by any of it
+    OK(!g_side && rule::who == &LUCIA_WHO && active_text() == her_text && g_people.size() == her_people && g_donor.core == her_donor && files_of(g_dir) == hers && skin::g_amount[skin::TONE] == skin_was && g_near.name == near_was.name);
+    menu_rows();
 }
 void find_checks(const std::filesystem::path& out)
 {
@@ -1443,7 +1702,7 @@ int main(int c, char** a)
         turn("salon", 3); OK(g_tints_of.empty() && g_marks_of == "salon"); turn("salon", 3); OK(g_tints_of == "salon");
         turn("salon", 2); OK(g_marks_of.empty() && g_tints_of == "salon"); turn("salon", 2); OK(g_marks_of == "salon");
         // her head and body off: Lucia's own, with the proportions that were on; and on again
-        turn("salon", 0); OK(g_look == "lucia" && g_shape_of == "salon" && g_donor.head == PLAIN_HEAD && !g_change.on);
+        turn("salon", 0); OK(g_look == "lucia" && g_shape_of == "salon" && g_donor.head == LUCIA_WHO.head && !g_change.on);
         turn("salon", 1), turn("salon", 2), turn("salon", 3); OK(g_shape_of == "lucia" && g_marks_of.empty() && g_tints_of.empty() && live(s));  // nothing left of her, but her page is still open
         turn("salon", 0); OK(g_change.on && g_change.file == "salon" && g_change.keep_shape == "lucia");
         turn("salon", 1); OK(g_change.on && g_change.keep_shape == "salon" && g_shape_of == "salon");  // another switch while she loads
@@ -1658,7 +1917,7 @@ int main(int c, char** a)
     owners_checks();
     others_checks();
     pause_checks();
-    copy_checks(out);
+    copy_checks(out, 0), copy_checks(out, 1), jason_checks(out);
     find_checks(out);
     if (c > 4) {  // with the game's folder in LARP_GAME_DIR: the user's colour on the salon woman's eyes, byte for byte Modmee's
         const iris::Source src{0x5404ee86, 0x44e21c90, 0xbee188857a5fbf11ull};

@@ -53,11 +53,13 @@ constexpr size_t PRE = 0x58, REF = 0x80, LAY = 0x60, MAT = 0xB0, BLOCK = 0x10000
 // At 100 %: redder, paler (the game's own go from -0.3 to 0.25); darker or lighter (0.5 is the whole width of the shader's
 // melanin axis, Modmee).
 constexpr float RED = 0.40f, PALE = -0.30f, MELANIN = 0.5f;
-constexpr uint32_t name(int i, int part) { return 0x4d560000u + static_cast<uint32_t>(part * 0x100 + i); }
+constexpr uint32_t name(int i, int part, int side = 0) { return 0x4d560000u + static_cast<uint32_t>(side * 0x1000 + part * 0x100 + i); }  // Jason has layers of his own
 constexpr std::array<uint32_t, REDS> RED_ID = {name(0, 0), name(1, 0), name(2, 0)};
 constexpr std::array<uint32_t, DARKS> DARK_ID = {name(3, 0), name(4, 0), name(5, 0), name(6, 0), name(7, 0)};
 constexpr uint32_t vein_id(int part) { return name(VEIN + part, 0); }
-constexpr uint32_t id_at(int i) { return name(i, 0); }
+constexpr uint32_t id_at(int i, int side = 0) { return name(i, 0, side); }
+constexpr uint32_t red_id(int zone, int side) { return name(zone, 0, side); }
+constexpr uint32_t dark_id(int zone, int side) { return name(REDS + zone, 0, side); }
 // Darker above 0. Lighter goes twice as far at its end: the game's own layers that bleach go down to -1. The way there is
 // bent, so that a little lighter stays about what it was.
 constexpr float melanin_of(int tone)
@@ -87,10 +89,14 @@ struct Block {
     } look[VEIN_PARTS];  // the veins' colour as the game has it
     alignas(16) uint8_t area[1];
 };
-Block* g_block = nullptr;
-std::string g_failed;  // for the menu; empty: fine, or not tried yet
-double g_next = 0;
-std::atomic<float> g_melanin{0}, g_blood{0}, g_cold{0}, g_blend{0};  // what ours hold
+struct Ours {
+    Block* block = nullptr;
+    std::string failed;  // for the menu; empty: fine, or not tried yet
+    double next = 0;
+    std::atomic<float> melanin{0}, blood{0}, cold{0}, blend{0};  // what ours hold
+    std::atomic<int> blue{0};
+} g_ours[2];
+Ours& here() { return g_ours[g_side]; }
 
 // The game finds a record as its array + a 32-bit number * 0x58: ours have to lie above the array, a whole number of records on.
 Block* block_above(uintptr_t base)
@@ -115,14 +121,15 @@ void put(uint8_t* at, T v) { memcpy(at, &v, sizeof v); }
 // Our numbers into our layers: the game reads them when it next puts her skin together.
 void values(float melanin, float blood, float cold, float blend)
 {
-    g_melanin.store(melanin), g_blood.store(blood), g_cold.store(cold), g_blend.store(blend);
-    if (g_block)
+    auto& o = here();
+    o.melanin.store(melanin), o.blood.store(blood), o.cold.store(cold), o.blend.store(blend);
+    if (o.block)
         for (int i = 0; i < VEIN; ++i)
-            if (g_block->pre[i]) {
+            if (o.block->pre[i]) {
                 if (i < REDS)
-                    put(g_block->mat[i] + 0x78, cold), put(g_block->mat[i] + 0x88, blood);
+                    put(o.block->mat[i] + 0x78, cold), put(o.block->mat[i] + 0x88, blood);
                 else
-                    put(g_block->mat[i] + 0x80, melanin), put(g_block->mat[i] + 0x84, blend);
+                    put(o.block->mat[i] + 0x80, melanin), put(o.block->mat[i] + 0x84, blend);
             }
 }
 struct Copy {
@@ -144,11 +151,11 @@ std::string copy_of(uintptr_t from, int place, Copy& c)
 // Record i: its layer, material and entry are ours, its place in the game's array is first + i.
 void place(Block& B, uintptr_t first, int i, Copy& c, int zone, int at)
 {
-    put(c.m + 0x74, name(i, 2));
-    put(c.l + 0x40, reinterpret_cast<uintptr_t>(B.mat[i])), put(c.l + 0x48, name(i, 1)), put(c.l + 0x4C, name(i, 2));
-    put(c.f + 0x60, reinterpret_cast<uintptr_t>(B.lay[i])), put(c.f + 0x68, name(i, 1)), put(c.f + 0x6C, 1.f), c.f[0x75] = 1;
+    put(c.m + 0x74, name(i, 2, g_side));
+    put(c.l + 0x40, reinterpret_cast<uintptr_t>(B.mat[i])), put(c.l + 0x48, name(i, 1, g_side)), put(c.l + 0x4C, name(i, 2, g_side));
+    put(c.f + 0x60, reinterpret_cast<uintptr_t>(B.lay[i])), put(c.f + 0x68, name(i, 1, g_side)), put(c.f + 0x6C, 1.f), c.f[0x75] = 1;
     memset(c.p + 0x18, 0xff, 29), c.p[0x18 + at] = 0;
-    put(c.p + 0x38, uint32_t{1}), put(c.p + 0x3C, uint32_t{1}), put(c.p + 0x40, reinterpret_cast<uintptr_t>(B.ref[i])), put(c.p + 0x48, name(i, 0));
+    put(c.p + 0x38, uint32_t{1}), put(c.p + 0x3C, uint32_t{1}), put(c.p + 0x40, reinterpret_cast<uintptr_t>(B.ref[i])), put(c.p + 0x48, name(i, 0, g_side));
     c.p[0x50] = static_cast<uint8_t>(zone);
     memcpy(B.mat[i], c.m, MAT), memcpy(B.lay[i], c.l, LAY), memcpy(B.ref[i], c.f, REF);
     B.pre[i] = first + size_t(i) * PRE;
@@ -169,7 +176,7 @@ std::string write(Block& B, uintptr_t base, const uintptr_t* from)
         memcpy(&names[0], c.l, 8), memcpy(&names[1], c.m, 8), memcpy(&names[2], c.m + 0x10, 8), memcpy(&names[3], c.m + 0x20, 8);
         if (c.p[0x50] != z || c.f[0x75] != 1 || names[0] || names[1] || names[2] || names[3])  // no mask, no texture
             return "the game's layer to copy is not an even tint";
-        put(c.m + 0x78, g_cold.load()), put(c.m + 0x88, g_blood.load());
+        put(c.m + 0x78, here().cold.load()), put(c.m + 0x88, here().blood.load());
         place(B, first, z, c, z, 0);
     }
     for (int z = 0; z < DARKS; ++z) {
@@ -177,7 +184,7 @@ std::string write(Block& B, uintptr_t base, const uintptr_t* from)
             return why;
         for (int t = 0; t < 3; ++t)  // the material: no textures, our shift, full strength
             put(c.m + 0x10 * t, uint64_t{0}), c.m[0x10 * t + 8] = 0;
-        put(c.m + 0x78, 1.f), put(c.m + 0x7C, 0.f), put(c.m + 0x80, g_melanin.load()), put(c.m + 0x84, g_blend.load()), put(c.m + 0x88, 0.f), put(c.m + 0xA0, 1.f), c.m[0xA8] = 4;
+        put(c.m + 0x78, 1.f), put(c.m + 0x7C, 0.f), put(c.m + 0x80, here().melanin.load()), put(c.m + 0x84, here().blend.load()), put(c.m + 0x88, 0.f), put(c.m + 0xA0, 1.f), c.m[0xA8] = 4;
         put(c.l, uint64_t{0}), c.l[8] = 1, c.l[9] = 0;  // the layer's mask: no name, switched on, stand-in 0 - the game's white texture
         put(c.l + 0x50, 1.f), c.l[0x5C] = 4, c.l[0x5D] = static_cast<uint8_t>(z);
         put(c.f + 0x18, uint64_t{0}), c.f[0x20] = 0;  // the entry: no mask of its own
@@ -187,7 +194,6 @@ std::string write(Block& B, uintptr_t base, const uintptr_t* from)
     B.base = base;
     return "";
 }
-std::atomic<int> g_blue{0};
 void blue_put(Block& B, int part, int blue)  // 0: as the game has it, 100: BLUE
 {
     const float t = static_cast<float>(std::clamp(blue, 0, 100)) / 100.f;
@@ -199,10 +205,10 @@ void blue_put(Block& B, int part, int blue)  // 0: as the game has it, 100: BLUE
 }
 void blue_all(int blue)
 {
-    g_blue.store(blue);
-    for (int i = 0; g_block && i < VEIN_PARTS; ++i)
-        if (g_block->pre[VEIN + i])
-            blue_put(*g_block, i, blue);
+    here().blue.store(blue);
+    for (int i = 0; here().block && i < VEIN_PARTS; ++i)
+        if (here().block->pre[VEIN + i])
+            blue_put(*here().block, i, blue);
 }
 // The veins of one part, beside the colours: without them the rest works all the same.
 std::string write_veins(Block& B, uintptr_t base, int part, uintptr_t veins, uintptr_t masked, uintptr_t patterned = 0)
@@ -243,7 +249,7 @@ std::string write_veins(Block& B, uintptr_t base, int part, uintptr_t veins, uin
     memcpy(look.rgb, c.m + 0x8C, 3), memcpy(&look.drawn, c.m + 0x78, 4), memcpy(&look.full, c.m + 0x90, 4);
     if (!std::isfinite(look.drawn + look.full))
         look.drawn = look.full = 1;
-    blue_put(B, part, g_blue.load());
+    blue_put(B, part, here().blue.load());
     return "";
 }
 uintptr_t game_alloc(size_t n)  // the game's own, as its table takes its nodes from: its own clearing gives them back
@@ -257,11 +263,13 @@ uintptr_t game_alloc(size_t n)  // the game's own, as its table takes its nodes 
 // On the tick, once a second and after a load: ours are in the game's table. True when they had to be put there.
 bool keep()
 {
-    if (g_loading || g_now < g_next || !g_failed.empty())
+    auto& o = here();
+    const char* const kept = g_side ? "SOULSWAPPER_TONE_JASON" : "SOULSWAPPER_TONE";
+    if (g_loading || g_now < o.next || !o.failed.empty())
         return false;
-    g_next = g_now + 1;
-    const auto fail = [](const std::string& why) {
-        g_failed = "not possible (" + why + ").";
+    o.next = g_now + 1;
+    const auto fail = [&](const std::string& why) {
+        o.failed = "not possible (" + why + ").";
         logf("skin colour: %s", why.c_str());
         return false;
     };
@@ -271,14 +279,14 @@ bool keep()
     uint32_t nb = 0;
     if (!rd(g_base + RVA_RECORDS, base) || !rd(g_base + RVA_BUCKETS, buckets) || !rd(g_base + RVA_NBUCKETS, nb) || base < 0x10000 || buckets < 0x10000 || !nb || nb > 0x100000)
         return false;  // not filled yet
-    if (!g_block) {  // one of an earlier run of this DLL
+    if (!o.block) {  // one of an earlier run of this DLL
         char v[32] = {};
         uint64_t magic = 0;
-        if (GetEnvironmentVariableA("SOULSWAPPER_TONE", v, sizeof v))
+        if (GetEnvironmentVariableA(kept, v, sizeof v))
             if (const auto a = static_cast<uintptr_t>(_strtoui64(v, nullptr, 16)); a >= 0x10000 && rd(a, magic) && magic == MAGIC)
-                g_block = reinterpret_cast<Block*>(a);
+                o.block = reinterpret_cast<Block*>(a);
     }
-    if (!g_block || g_block->base != base) {  // the first time, or the game's array is another now
+    if (!o.block || o.block->base != base) {  // the first time, or the game's array is another now
         uintptr_t from[TEMPLATES];
         for (int z = 0; z < TEMPLATES; ++z)
             if (!(from[z] = g_world.layer(TEMPLATE[z])))
@@ -291,19 +299,19 @@ bool keep()
             VirtualFree(b, 0, MEM_RELEASE);  // nobody has seen it
             return fail(why);
         }
-        for (int i = 0; i < VEIN_PARTS; ++i)
+        for (int i = 0; !g_side && i < VEIN_PARTS; ++i)  // (no veins for Jason)
             if (const auto why = write_veins(*b, base, i, g_world.layer(PARTS[i].veins), PARTS[i].mask ? g_world.layer(PARTS[i].mask) : 0, PARTS[i].pattern ? g_world.layer(PARTS[i].pattern) : 0); !why.empty())
                 logf("skin: no veins (%s: %s)", PART_NAMES[i], why.c_str());
-        g_block = b, blue_all(g_blue.load());
+        o.block = b, blue_all(here().blue.load());
         char v[32];
         snprintf(v, sizeof v, "%llx", static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(b)));
-        SetEnvironmentVariableA("SOULSWAPPER_TONE", v);
+        SetEnvironmentVariableA(kept, v);
     }
     int added = 0;
     for (int i = 0; i < ALL; ++i) {
-        const uint32_t h = id_at(i);
+        const uint32_t h = id_at(i, g_side);
         const uintptr_t there = g_world.layer(h);
-        if (there == g_block->pre[i])
+        if (there == o.block->pre[i])
             continue;
         if (there)
             return fail("the game has a layer of the same number");
@@ -311,12 +319,12 @@ bool keep()
         const uintptr_t bucket = buckets + size_t(h % nb) * 8, node = game_alloc(0x10);
         if (!node || !rd(bucket, head))
             return fail("the game's table cannot be added to");
-        put(reinterpret_cast<uint8_t*>(node), h), put(reinterpret_cast<uint8_t*>(node) + 4, static_cast<uint32_t>((g_block->pre[i] - base) / PRE));
+        put(reinterpret_cast<uint8_t*>(node), h), put(reinterpret_cast<uint8_t*>(node) + 4, static_cast<uint32_t>((o.block->pre[i] - base) / PRE));
         put(reinterpret_cast<uint8_t*>(node) + 8, head);
         // at the front of its chain in one step: who reads meanwhile sees the old chain or the new one
         InterlockedExchangePointer(reinterpret_cast<void* volatile*>(bucket), reinterpret_cast<void*>(node));
         InterlockedIncrement(reinterpret_cast<volatile LONG*>(g_base + RVA_COUNT));
-        if (g_world.layer(h) != g_block->pre[i])
+        if (g_world.layer(h) != o.block->pre[i])
             return fail("the game does not find our layers");
         ++added;
     }

@@ -1,6 +1,6 @@
 // The game, build 1.0.2.1: memory, natives, outfits, models, body controls. Included inside soulswapper.cpp's namespace.
 // From Modmee 0.41.1 (functions copied as they are where possible); layouts by KLVS and Z-ROX (GPL-3.0).
-#define SOULSWAPPER_VERSION "0.9.22"
+#define SOULSWAPPER_VERSION "0.10.0"
 
 vise::Host g_host(nullptr);
 std::filesystem::path g_dir;
@@ -450,6 +450,8 @@ bool request_raw(uint32_t c)
 // Some pieces carry a tag that must be on, or the game leaves them out of an outfit.
 std::vector<uint64_t> g_tags;
 bool g_lower_tag = false;  // CT_WOMEN_LOWER switched on by us (the game's own say when it was on already)
+bool g_nude_bare = false;  // Jason stands there nude now (soulswapper.cpp, look_at)
+std::vector<uint64_t> g_man_tags;  // of a man's lower piece, switched on by us: only while Jason stands there nude
 bool tag_on(uint64_t tag)
 {
     uint32_t n = 0;
@@ -469,7 +471,14 @@ void tag_allow(uint32_t h, uint32_t v)
     uint64_t tag = 0;
     if (!rd(e + 8, tag) || !tag || tag_on(tag) || (tag == CT_WOMEN_LOWER && (g_lower_tag || !rule::lower_piece(h))))
         return;
+    if (rule::man_piece(h) && !g_nude_bare)  // the game's own say but in Jason's nude view
+        return;
     reinterpret_cast<void (*)(uint64_t)>(g_base + S_CT_ENABLE.rva)(tag);
+    if (rule::man_piece(h)) {  // "all pieces on all people", like the women's lower layer: ours only while he is bare there
+        g_man_tags.push_back(tag);
+        logf("piece %08x needs tag %016llx: on while he is bare there", h, static_cast<unsigned long long>(tag));
+        return;
+    }
     if (tag == CT_WOMEN_LOWER) {
         g_lower_tag = true;
         logf("piece %08x needs the women's lower layer: on while she wears it", h);
@@ -486,9 +495,17 @@ void lower_tag_off()
         reinterpret_cast<void (*)(uint64_t)>(g_base + S_CT_DISABLE.rva)(CT_WOMEN_LOWER);
     g_lower_tag = false;
 }
+void man_tags_off()
+{
+    for (const uint64_t t : g_man_tags)
+        if (tag_on(t))
+            reinterpret_cast<void (*)(uint64_t)>(g_base + S_CT_DISABLE.rva)(t);
+    g_man_tags.clear();
+}
 void tags_off()
 {
     lower_tag_off();
+    man_tags_off();
     for (const uint64_t t : g_tags)
         if (tag_on(t))
             reinterpret_cast<void (*)(uint64_t)>(g_base + S_CT_DISABLE.rva)(t);
@@ -649,19 +666,27 @@ void release_model(uint16_t& word)
 // ---- People
 constexpr uint64_t LUCIA_MODEL = 0x6B13B6B43F959856ull;  // the story's
 uintptr_t g_lucia[2] = {};  // her model records: the story's, and "player_lucia"
+uintptr_t g_jason[2] = {};  // ... and his
+int g_side = 0;             // whom the mod is at work on: 0 Lucia, 1 Jason (both.hpp)
 bool find_lucia()
 {
     const auto arch = reinterpret_cast<uintptr_t (*)(uint64_t, uint32_t*, uint8_t)>(g_base + S_ARCHETYPE_FROM_HASH.rva);
     uint32_t id = 0;
     g_lucia[1] = arch(vise::game::model_hash64("player_lucia"), &id, 0);
     g_lucia[0] = arch(LUCIA_MODEL, &id, 0);
+    g_jason[1] = arch(vise::game::model_hash64(JASON_WHO.player), &id, 0);
+    g_jason[0] = arch(JASON_WHO.model, &id, 0);
     return g_lucia[0] != 0;
 }
-bool is_lucia(uintptr_t ped)
+int side_of(uintptr_t ped)  // 0 Lucia, 1 Jason, -1 somebody else
 {
     uintptr_t a = 0;
-    return rd(ped + 0x20, a) && a && (a == g_lucia[0] || a == g_lucia[1]);
+    if (!rd(ped + 0x20, a) || !a)
+        return -1;
+    return a == g_lucia[0] || a == g_lucia[1] ? 0 : a == g_jason[0] || a == g_jason[1] ? 1 : -1;
 }
+bool is_lucia(uintptr_t ped) { return side_of(ped) == 0; }
+bool is_mine(uintptr_t ped) { return side_of(ped) == g_side; }
 uintptr_t player_ptr()
 {
     uintptr_t p = 0;

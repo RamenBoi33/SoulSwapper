@@ -3,6 +3,7 @@
 // its own (its skin texture is drawn for them). The game puts them on only when she is bare there.
 #pragma once
 #include <cstdint>
+#include <iterator>
 namespace anatomy {
 inline constexpr uint32_t LUCIA_NIPPLES = 0xc4a50ff5;    // hers, in memory with her: also what a body the game names none for gets
 inline constexpr uint32_t LUCIA_BODY_HAIR = 0x1058a252;  // her pubic hair; Modmee put it on every woman
@@ -40,7 +41,7 @@ inline constexpr Pair LOWER_OF[59] = {
  {0xe85b5efb,0xd187453a}, {0xefcb58c4,0x1fc6d0f8}, {0xf31d3444,0x30724411}, {0xfe39b611,0x1fc6d0f8}, {0xff8e3bfa,0x30724411},
 };
 // the outfits of the game that have a piece: it is in memory while a model wearing one is
-inline constexpr Pair OUTFIT_WITH[56] = {
+inline constexpr Pair OUTFIT_WITH[60] = {
  {0x0ba27b3e,0x5a39a8a2}, {0x0d0f4c0d,0x0fa8550e}, {0x1e0360b1,0x90e5d421}, {0x1ee1efb2,0x90e5d421}, {0x1fc6d0f8,0x88339e76}, {0x23a5a359,0x5a39a8a2},
  {0x23a5a359,0x61428a5a}, {0x2b55a578,0x5238feaf}, {0x2b55a578,0x90e5d421}, {0x2dd24e78,0x5238feaf}, {0x2dd24e78,0x90e5d421}, {0x30724411,0x5a39a8a2},
  {0x30724411,0x61428a5a}, {0x42d6759a,0x5238feaf}, {0x42d6759a,0x5a39a8a2}, {0x42d6759a,0x61428a5a}, {0x42d6759a,0x90e5d421}, {0x4916b136,0x5a39a8a2},
@@ -50,8 +51,70 @@ inline constexpr Pair OUTFIT_WITH[56] = {
  {0xc13281a0,0x5a39a8a2}, {0xc13281a0,0x61428a5a}, {0xc13281a0,0x90e5d421}, {0xc4f3abea,0x13ee48c8}, {0xc8452b46,0x5a39a8a2}, {0xc8452b46,0x61428a5a},
  {0xcda1a082,0x90e5d421}, {0xd187453a,0x5a39a8a2}, {0xd187453a,0x61428a5a}, {0xd292a2e0,0x5238feaf}, {0xd339ac66,0x5a39a8a2}, {0xd5224500,0x5a39a8a2},
  {0xe1c599b3,0x8fcb4234}, {0xe427873b,0x5a39a8a2}, {0xe427873b,0x90e5d421}, {0xe915f978,0x5a39a8a2}, {0xe915f978,0x61428a5a}, {0xf4e0c036,0x90e5d421},
- {0xf5c7c79e,0x61428a5a}, {0xf92b5650,0x61428a5a},
+ {0xf5c7c79e,0x61428a5a}, {0xf92b5650,0x61428a5a}, {0x0e675c06,0x33335ad2}, {0x1d30f999,0x33335ad2}, {0x557eea34,0x33335ad2}, {0xf0b420a0,0x33335ad2},
 };
+// A man has his lower piece in his outfit always; it shows when he is bare there. One per skin colour.
+struct Rgb { uint32_t h; uint8_t r, g, b; };
+inline constexpr uint32_t JASON_PIECE = 0x7d49e472;  // his, in memory with him
+inline constexpr uint32_t MAN_VARIANT = 0x339ebdba;
+inline constexpr Rgb MEN[5] = {{0x7d49e472,165,125,112}, {0x0e675c06,178,144,134}, {0x1d30f999,132,101,79}, {0x557eea34,84,57,49}, {0xf0b420a0,165,125,112}};  // Jason's first
+// the skin colour of a lower body, sorted by the body
+inline constexpr Rgb LOWER_RGB[150] = {
+ {0x00028212,175,136,124}, {0x0182b7aa,146,114,94}, {0x02506232,73,53,45}, {0x02548130,182,175,157}, {0x05761ffc,149,117,97}, {0x05f44112,93,65,55},
+ {0x06bed6f8,146,114,94}, {0x073a8c85,73,53,45}, {0x07d27af3,146,113,93}, {0x085575a3,175,136,124}, {0x09a9d095,146,114,94}, {0x0bcdb82f,161,122,99},
+ {0x0d0ffbae,94,65,55}, {0x0eafad52,150,118,98}, {0x0ee96377,93,65,55}, {0x0f82e799,94,65,55}, {0x0fc7487d,187,157,149}, {0x115c9349,175,136,124},
+ {0x117e020c,187,158,150}, {0x11b6b925,187,157,149}, {0x14a61829,119,83,74}, {0x152847e3,173,134,123}, {0x18518089,182,175,157}, {0x19c25032,94,65,55},
+ {0x19cc4248,94,65,55}, {0x1b56a917,94,65,55}, {0x1e035c9a,162,124,100}, {0x1fec0af4,175,136,124}, {0x200d85a5,161,122,99}, {0x202cb730,94,65,55},
+ {0x2199dbd1,175,136,124}, {0x25789079,159,116,99}, {0x26ed03a6,174,136,125}, {0x2b6da9b3,74,54,46}, {0x2c4eaa09,162,124,100}, {0x2c755322,175,136,124},
+ {0x2d338191,175,136,124}, {0x2ef59e4f,150,118,98}, {0x316cc30d,94,65,55}, {0x31a2cfa7,146,114,94}, {0x31ac978d,161,123,100}, {0x322b75c7,187,158,150},
+ {0x3289b83d,74,54,46}, {0x32b4fa79,150,118,98}, {0x3634aca6,94,65,55}, {0x3737c189,149,117,97}, {0x3a8a6095,161,123,99}, {0x3ad598a9,94,65,55},
+ {0x3c5b19a3,94,65,55}, {0x3c8adc48,150,147,141}, {0x3f8850ed,161,123,100}, {0x45d060fd,146,114,94}, {0x48ef0dcd,94,65,55}, {0x49bec1e7,150,118,98},
+ {0x4b891809,187,158,150}, {0x4b8b68f3,161,123,99}, {0x4f23e598,175,136,124}, {0x4f699234,165,161,141}, {0x53a75c53,175,136,124}, {0x54b23226,94,65,55},
+ {0x554797bd,73,53,44}, {0x566682c8,150,118,98}, {0x56e7ff6f,187,157,149}, {0x5ad90258,93,65,55}, {0x5b3822d1,152,117,95}, {0x5f6a7308,161,123,99},
+ {0x5fe60723,175,136,124}, {0x60124542,161,123,99}, {0x60170e12,175,136,124}, {0x61705aa2,161,122,99}, {0x6326fdcb,175,136,124}, {0x634a1faf,161,123,100},
+ {0x66e3ae8a,94,65,55}, {0x6834c5ba,74,54,46}, {0x692aa56e,150,118,98}, {0x6a18f72f,94,65,55}, {0x6a1d45a7,93,65,55}, {0x6a6c6808,187,157,149},
+ {0x6c6b7602,175,136,124}, {0x6e4a125f,175,136,124}, {0x70117f90,94,65,55}, {0x70145642,162,124,100}, {0x72056928,161,123,100}, {0x733ffe41,162,124,100},
+ {0x74b2ebcc,149,117,97}, {0x777bfb28,162,124,100}, {0x7ad0ca24,146,113,93}, {0x7d87d261,149,117,97}, {0x7e445d8c,187,157,149}, {0x8335c310,85,56,46},
+ {0x844acb15,150,118,98}, {0x849b790d,150,118,98}, {0x871da597,162,124,100}, {0x88eb74e6,146,114,94}, {0x895e5845,162,124,100}, {0x899ea17f,146,114,94},
+ {0x8ab7c48b,94,65,55}, {0x8b0bee98,175,136,124}, {0x8bbc73e1,94,65,55}, {0x8d18710e,68,44,34}, {0x8fac31b1,73,53,45}, {0x91733798,187,158,150},
+ {0x952f57c7,175,136,124}, {0x96956faa,149,117,97}, {0x983ef93c,162,124,100}, {0x987ee551,152,117,95}, {0x9af18562,146,114,94}, {0xa0816e1c,162,124,100},
+ {0xa1137023,175,136,124}, {0xa62011e6,94,65,55}, {0xaa9b62e4,73,53,45}, {0xab917c53,161,123,100}, {0xabeaf1c0,161,123,100}, {0xb22555ba,94,65,55},
+ {0xb3f74cf7,187,157,149}, {0xb471ebf7,173,134,123}, {0xb50cef8a,94,65,55}, {0xb54c5b99,94,65,55}, {0xb812545a,173,134,123}, {0xb82539b7,175,136,124},
+ {0xb95973cf,187,157,149}, {0xc148fef2,150,118,98}, {0xc1ad5152,173,134,123}, {0xc517bf66,94,65,55}, {0xc5d39b36,175,136,124}, {0xc9161533,175,136,124},
+ {0xc9efa29b,94,65,55}, {0xcad079d6,175,136,124}, {0xcd13a1a6,175,136,124}, {0xcf7d5c3d,74,54,46}, {0xd1287440,161,123,100}, {0xd1f69b2d,161,123,100},
+ {0xd2d31d4a,150,118,98}, {0xd62ae4a6,74,54,46}, {0xd82f469a,145,111,108}, {0xd865f7f2,153,114,106}, {0xd8d24eca,174,136,125}, {0xdfd9ce6f,94,65,55},
+ {0xe1b598c9,152,117,95}, {0xe256a63c,94,65,55}, {0xe6cf1ba8,175,136,124}, {0xe85b5efb,152,117,95}, {0xe92d39f4,161,122,99}, {0xea15e940,94,65,55},
+ {0xeba01e6e,173,134,123}, {0xefcb58c4,161,123,100}, {0xf31d3444,174,136,125}, {0xfcd435c5,162,124,100}, {0xfe39b611,146,114,94}, {0xff8e3bfa,174,136,125},
+};
+inline bool man_piece(uint32_t h)
+{
+    for (const auto& m : MEN)
+        if (m.h == h) return true;
+    return false;
+}
+inline int light(const Rgb& c) { return 299 * c.r + 587 * c.g + 114 * c.b; }
+// The man's piece for this lower body: the one nearest its colour, Jason's own on a tie or for a body of no known colour.
+// A piece lighter than Jason's only for a body as light as the piece itself: the bodies a little lighter than his in this
+// table (Donnie, Cal, Randy Kozlov at 175/136/124) showed far too light a one in the game, and his own looked right (0.10.0).
+inline uint32_t man_piece_for(uint32_t lower)
+{
+    const Rgb* b = LOWER_RGB;
+    for (const Rgb* e = std::end(LOWER_RGB); b < e;) {
+        const Rgb* m = b + (e - b) / 2;
+        if (m->h < lower) b = m + 1; else e = m;
+    }
+    if (b == std::end(LOWER_RGB) || b->h != lower)
+        return JASON_PIECE;
+    uint32_t best = JASON_PIECE;
+    int closest = 1 << 30;
+    for (const auto& m : MEN) {
+        if (light(m) > light(MEN[0]) && light(*b) < light(m))
+            continue;
+        const int dr = m.r - b->r, dg = m.g - b->g, db = m.b - b->b, d = dr * dr + dg * dg + db * db;
+        if (d < closest) closest = d, best = m.h;
+    }
+    return best;
+}
 inline uint32_t of(const Pair* b, const Pair* end, uint32_t body)
 {
     for (const Pair* e = end; b < e;) {  // binary search

@@ -7,7 +7,8 @@
 #include <string>
 #include <string_view>
 #include <vector>
-#include "people_tables.hpp"
+#include <span>
+#include "men_tables.hpp"
 namespace women {
 enum Group { STORY, MISSION, AMBIENT, REST, GROUPS };
 inline constexpr const char* NAMES[GROUPS] = {"Story characters", "Mission characters", "Ambient characters", "The rest"};
@@ -24,21 +25,23 @@ inline Group group_of(std::string_view name)
         if (n.rfind(c, 0) == 0)
             return REST;
     // One of many is "... woman 07"; a woman of the story has her own name.
-    const size_t end = n.rfind("woman ");
-    const bool numbered = end != std::string::npos && end + 8 == n.size() && isdigit(static_cast<unsigned char>(n[end + 6])) && isdigit(static_cast<unsigned char>(n[end + 7]));
+    // ... or "... man 07".
+    const size_t end = n.rfind("man ");
+    const bool numbered = end != std::string::npos && end + 6 == n.size() && isdigit(static_cast<unsigned char>(n[end + 4])) && isdigit(static_cast<unsigned char>(n[end + 5]));
     return numbered || n.find(" gang") != std::string::npos ? AMBIENT : STORY;
 }
-// The places in tables::WOMEN of each group, by name; worked out once.
-inline const std::vector<int>& of(int group)
+// The places in tables::WOMEN, or in tables::MEN, of each group, by name; worked out once.
+inline const std::vector<int>& of(int group, bool men = false)
 {
-    static const auto all = [] {
+    const auto sorted = [](std::span<const tables::Woman> all) {
         std::vector<std::vector<int>> v(GROUPS);
-        for (int i = 0; i < static_cast<int>(std::size(tables::WOMEN)); ++i)
-            v[group_of(tables::WOMEN[i].name)].push_back(i);
+        for (int i = 0; i < static_cast<int>(all.size()); ++i)
+            v[group_of(all[i].name)].push_back(i);
         for (auto& g : v)
-            std::sort(g.begin(), g.end(), [](int a, int b) { return std::string_view(tables::WOMEN[a].name) < tables::WOMEN[b].name; });
+            std::sort(g.begin(), g.end(), [&](int a, int b) { return std::string_view(all[a].name) < all[b].name; });
         return v;
-    }();
-    return all[group];
+    };
+    static const auto women = sorted(tables::WOMEN), them = sorted(tables::MEN);
+    return (men ? them : women)[group];
 }
 }  // namespace women

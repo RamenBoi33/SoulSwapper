@@ -1,4 +1,4 @@
-// Lucia for the menu while Jason is played: a copy of her, made beside him, that stands still and shows every change. The changes
+// Lucia for the menu while Jason is played, and the other way round (the texts are of her): a copy of her, made beside him, that stands still and shows every change. The changes
 // themselves are the mod's own settings, so the real Lucia has them when she is next in the world. The copy is out of the world
 // again when the menu closes. Not in a mission, a cutscene, a car or the water, and not where a wall or a drop is in the way.
 // Tick only. Included inside soulswapper.cpp's namespace, after bucket.hpp. SPDX-License-Identifier: GPL-3.0-or-later
@@ -12,6 +12,7 @@ struct Copy {
     int spot = 0;
     bool asked = false;  // her clothes
     bool told = false;   // that she did not come: not waited for any longer, only sent away if she does
+    int side = 0;        // whose copy it is
 } g_copy;
 struct Leaving {  // told to go: looked at again till she is gone
     uintptr_t ped = 0;
@@ -36,12 +37,13 @@ From from_of(uintptr_t ped)
 // Who the menu is about: the played Lucia, or the copy once she can be seen. 0: nobody.
 uintptr_t shown()
 {
-    if (g_copy.step == Copy::Here && ped_live(g_copy.ped))
+    if (g_copy.step == Copy::Here && g_copy.side == g_side && ped_live(g_copy.ped))
         return g_copy.ped;
     const uintptr_t me = player_ptr();
-    return me && is_lucia(me) ? me : 0;
+    return me && is_mine(me) ? me : 0;
 }
 namespace copy {
+bool here() { return g_copy.step != Copy::Off && g_copy.side == g_side; }  // there is one of whom the mod is about, or one is coming
 // To his left first: he is behind the menu in the picture then. In metres to his right and ahead of him.
 constexpr float SPOTS[][2] = {{-1.5f, 0}, {0, 1.6f}, {1.5f, 0}, {0, -1.6f}};
 constexpr int NSPOTS = static_cast<int>(std::size(SPOTS));
@@ -78,7 +80,7 @@ void delete_ped(uintptr_t ped, vise::NativeHandle was)
     nc.push_u64(reinterpret_cast<uint64_t>(&h));
     call(vise::natives::PED::DELETE_PED, nc);
 }
-void model_free() { model_call(vise::natives::STREAMING::SET_MODEL_AS_NO_LONGER_NEEDED, LUCIA_MODEL); }
+void model_free() { model_call(vise::natives::STREAMING::SET_MODEL_AS_NO_LONGER_NEEDED, WHOS[g_copy.side]->model); }
 // Why she cannot be here now; "" when she can. A game that does not say whether a mission runs counts as one that does.
 const char* why_not(vise::NativeHandle me)
 {
@@ -97,6 +99,7 @@ const char* why_not(vise::NativeHandle me)
 void gone()  // out of the world, and nothing of hers stays behind in the mod
 {
     auto& c = g_copy;
+    const Side one(c.side);
     if (c.h.valid()) {
         delete_ped(c.ped, c.h);
         g_leaving = {c.ped, c.h, g_now + 0.3, 0};
@@ -104,8 +107,10 @@ void gone()  // out of the world, and nothing of hers stays behind in the mod
             g_nude = {};
         if (g_lower_tag)
             lower_tag_off();
+        if (c.side && !g_man_tags.empty())
+            man_tags_off(), g_nude_bare = false;
         std::erase_if(g_peds, [&](const Ped& p) { return p.ptr == c.ped; });
-        logf("copy: Lucia's copy is taken out of the world again");
+        logf("copy: %s's copy is taken out of the world again", rule::who->name);
     }
     if (c.step != Copy::Off && c.step != Copy::Failed)
         model_free();
@@ -114,7 +119,7 @@ void gone()  // out of the world, and nothing of hers stays behind in the mod
 void fail(const std::string& why)
 {
     gone();
-    g_copy.step = Copy::Failed;
+    g_copy.step = Copy::Failed, g_copy.side = g_side;
     say(why, 8);
 }
 void leaving_tick()
@@ -167,7 +172,7 @@ bool stands_well(vise::NativeHandle me)
 Row her_clothes()
 {
     for (const auto& p : g_peds)
-        if (p.ptr != g_copy.ped && p.h.valid() && exists(p.h) && is_lucia(p.ptr))
+        if (p.ptr != g_copy.ped && p.h.valid() && exists(p.h) && is_mine(p.ptr))
             if (const Row r = capture(p.h); !rule::foreign(r) && std::any_of(r.begin(), r.end(), [](const Item& i) { return real_clothes(i.h); }))
                 return r;
     return g_photos.empty() ? Row{} : g_photos.back();
@@ -185,7 +190,9 @@ void tick(bool open)
     leaving_tick();
     const uintptr_t me = player_ptr();
     const auto mine = me ? entity_guid(me) : vise::NativeHandle{};
-    const bool want = open && g_cfg.enabled && g_cfg.camera && me && !is_lucia(me) && exists(mine);
+    if (c.side != g_side && (c.step == Copy::Off || c.step == Copy::Failed))  // the menu is about the other one now
+        c = {}, c.side = g_side;
+    const bool want = open && c.side == g_side && g_cfg.enabled && g_cfg.camera && me && side_of(me) >= 0 && !is_mine(me) && exists(mine);
     if (!want) {
         if (c.step == Copy::Come)
             c.step = Copy::Late, c.since = g_now, g_say_until = 0;  // she may come yet, and must not stay
@@ -212,15 +219,15 @@ void tick(bool open)
         if (!want || g_leaving.h.valid())
             return;
         c.step = Copy::Load, c.since = g_now;
-        model_call(vise::natives::STREAMING::REQUEST_MODEL, LUCIA_MODEL);
-        logf("copy: Jason is played - a copy of Lucia is asked for");
+        model_call(vise::natives::STREAMING::REQUEST_MODEL, rule::who->model);
+        logf("copy: %s is played - a copy of %s is asked for", WHOS[1 - g_side]->name, rule::who->name);
         return say("Lucia is on her way...", 15);
     case Copy::Load: {
-        if (!model_call(vise::natives::STREAMING::HAS_MODEL_LOADED, LUCIA_MODEL))
+        if (!model_call(vise::natives::STREAMING::HAS_MODEL_LOADED, rule::who->model))
             return g_now - c.since > 10 ? fail("Lucia did not load here. Changes still go on her.") : void();
         c.where = spot_at(coords_of(mine), heading_of(mine), c.spot = 0), c.before = ped_slots();
         vise::NativeCall nc{};
-        nc.push_u64(LUCIA_MODEL), nc.push_vec3(c.where), nc.push_f32(0.f);
+        nc.push_u64(rule::who->model), nc.push_vec3(c.where), nc.push_f32(0.f);
         if (!call(VISE_CREATE_PED, nc) || nc.return_i32() != 1)
             return fail("This VISE cannot bring Lucia here. Changes still go on her.");
         c.step = Copy::Come, c.since = g_now;
@@ -229,7 +236,7 @@ void tick(bool open)
     case Copy::Come:
     case Copy::Late:
         for (const uintptr_t p : came_since(c.before)) {
-            if (!is_lucia(p) || p == me)
+            if (side_of(p) != c.side || p == me)
                 continue;
             const auto h = entity_guid(p);
             if (!exists(h))
@@ -252,14 +259,14 @@ void tick(bool open)
             say("Lucia did not come. Close the menu and open it again. Changes still go on her.", 8);
             const auto now = came_since(c.before);
             for (const uintptr_t p : live_peds())  // for a report: which Lucias there are, and why none of them is ours
-                if (const auto h = is_lucia(p) ? entity_guid(p) : vise::NativeHandle{}; h.valid()) {
+                if (const auto h = is_mine(p) ? entity_guid(p) : vise::NativeHandle{}; h.valid()) {
                     const auto o = coords_of(h);
-                    logf("copy: asked for at %.1f %.1f %.1f; Lucia %p at %.1f %.1f %.1f, %s", c.where.x, c.where.y, c.where.z, reinterpret_cast<void*>(p), o.x, o.y, o.z,
+                    logf("copy: asked for at %.1f %.1f %.1f; %s %p at %.1f %.1f %.1f, %s", c.where.x, c.where.y, c.where.z, rule::who->name, reinterpret_cast<void*>(p), o.x, o.y, o.z,
                          std::find(now.begin(), now.end(), p) == now.end() ? "there before" : "new");
                 }
             c.step = Copy::Late, c.since = g_now, c.told = true;
         } else if (c.step == Copy::Late && g_now - c.since > 20)
-            model_free(), c = {}, c.step = open ? Copy::Failed : Copy::Off;
+            model_free(), c = {}, c.side = g_side, c.step = open ? Copy::Failed : Copy::Off;
         return;
     default: break;
     }

@@ -25,6 +25,7 @@ struct Item {
 using Row = std::vector<Item>;
 
 namespace rule {
+inline const Who* who = &LUCIA_WHO;  // whose rules they are now: changed under the mod's lock only (soulswapper.cpp, enter)
 template <class T>
 bool in(const T& sorted, uint32_t h) { return std::binary_search(std::begin(sorted), std::end(sorted), h); }
 template <class T>
@@ -51,7 +52,8 @@ struct Kinds {
 inline bool tattoo(int k) { return k >= 20 && k <= 23; }
 inline bool tattoo_place(uint32_t place) { return in(TATTOO_PLACES, place); }
 // the salon's: hair and its colour, brow and lash makeup, lipstick ... nails. Kinds with several pieces at once (50) are not.
-inline bool salon(int k) { return k >= 0 && k <= 19 && k != 7 && k != 9; }
+// A man's beard is not remembered: it is what the game says (the barber, a mission), like his body hair.
+inline bool salon(int k) { return k >= 0 && k <= 19 && k != 7 && k != 9 && !(who->man && k >= 3 && k <= 6); }
 
 // Nipples, vulva and pubic hair. A body of the game has none: they are pieces of their own that the game puts on only when
 // she is bare there (her undressed look has them, an outfit does not), and an NPC's look never has them. Lucia's are in her
@@ -60,7 +62,9 @@ inline bool salon(int k) { return k >= 0 && k <= 19 && k != 7 && k != 9; }
 inline bool nipple(uint32_t h) { return in(anatomy::NIPPLES, h); }
 inline bool lower_piece(uint32_t h) { return in(anatomy::LOWERS, h); }
 inline bool body_hair(uint32_t h) { return h == anatomy::LUCIA_BODY_HAIR; }
-inline bool anatomy_piece(uint32_t h) { return nipple(h) || lower_piece(h) || body_hair(h); }
+// a man's lower piece: in his outfit always (Jason's own, or one of another skin colour), it shows where he is bare
+inline bool man_piece(uint32_t h) { return anatomy::man_piece(h); }
+inline bool anatomy_piece(uint32_t h) { return nipple(h) || lower_piece(h) || body_hair(h) || man_piece(h); }
 inline uint32_t nipples_of(uint32_t upper)
 {
     const uint32_t p = anatomy::of(std::begin(anatomy::NIPPLES_OF), std::end(anatomy::NIPPLES_OF), upper);
@@ -132,7 +136,7 @@ struct Memory {
 inline bool choice(const Item& i, const Donor& d, const Kinds& k, int& kind)
 {
     kind = k.of(i.h);
-    return salon(kind) && !has(LUCIA_STOCK_LOOK, i.h) && !d.off.count(i.h) && !has(d.core, i.h);
+    return salon(kind) && !has(who->stock, i.h) && !d.off.count(i.h) && !has(d.core, i.h);
 }
 inline uint32_t place_of(uint32_t h)  // where a piece goes on a body, for the pieces the tables know; else 0
 {
@@ -146,7 +150,7 @@ inline bool brings_shape(const Donor& d)
 {
     return std::any_of(d.core.begin(), d.core.end(), [](const Item& i) { return body_shape(i.h) || place_of(i.h) == 0x2f4a4518; });
 }
-inline bool natural(uint32_t h) { return has(LUCIA_FACE_HAIR, h); }
+inline bool natural(uint32_t h) { return has(who->face_hair, h); }
 // brows, lashes and their colours, anybody's: the game's own say, never the donor's
 inline bool face_hair(uint32_t h) { return natural(h) || has(FACE_HAIR_PLACES, place_of(h)); }
 inline bool unwanted(uint32_t h, const Donor& d, const Settings& s, const Kinds& k)
@@ -157,7 +161,7 @@ inline bool unwanted(uint32_t h, const Donor& d, const Settings& s, const Kinds&
         return s.drop.count(h) > 0;
     if (body_shape(h) && brings_shape(d) && !has(d.core, h))
         return true;
-    return d.off.count(h) || s.drop.count(h) || (s.hide_tattoos && tattoo(k.of(h)));
+    return d.off.count(h) || s.drop.count(h) || (s.hide_tattoos && !who->man && tattoo(k.of(h)));
 }
 inline bool clothing(uint32_t h) { return in(tables::CLOTHES, h); }
 // The clothes of a row in a fixed order: "the same clothes" tells a salon visit from another saved outfit.
@@ -189,9 +193,9 @@ inline Row recall(const Row& game, const Donor& d, const Kinds& k, const Memory&
             const auto it = m.look.find(kind);
             const bool known = it != m.look.end();
             if (!known || it->second.h != i.h) {
-                if (m.past.count(i.h) || (known && has(LUCIA_STOCK_LOOK, i.h)))
+                if (m.past.count(i.h) || (known && has(who->stock, i.h)))
                     continue;
-                if (!has(LUCIA_STOCK_LOOK, i.h))
+                if (!has(who->stock, i.h))
                     fresh.insert(kind);
             }
         }
@@ -208,7 +212,7 @@ inline Row recall(const Row& game, const Donor& d, const Kinds& k, const Memory&
 // Not an outfit of hers: Jason's body, or a child's piece. Never touched.
 inline bool foreign(const Row& r)
 {
-    return std::any_of(r.begin(), r.end(), [](const Item& i) { return has(JASON_BODY, i.h) || in(tables::CHILD, i.h); });
+    return std::any_of(r.begin(), r.end(), [](const Item& i) { return has(who->foreign, i.h) || in(tables::CHILD, i.h); });
 }
 // The game's outfit with this body in it. `trusted`: the row's look is up to date (a salon at work on her), so nothing is
 // recalled over it.
@@ -232,7 +236,7 @@ inline Row compose(const Row& game, bool trusted, const Row& body, const Bare& f
                 continue;
         }
         // her pubic hair is the game's say, like her brows: it stays where the game put it
-        if (!i.h || (!natural(i.h) && !body_hair(i.h) && (unwanted(i.h, d, s, k) || has(d.core, i.h) || (has(LUCIA_BODY, i.h) && !body_shape(i.h)) || in(tables::HEADS, i.h) || in(tables::BODY_MESHES, i.h))))
+        if (!i.h || (!natural(i.h) && !body_hair(i.h) && (unwanted(i.h, d, s, k) || has(d.core, i.h) || (has(who->body, i.h) && !body_shape(i.h)) || in(tables::HEADS, i.h) || in(tables::BODY_MESHES, i.h))))
             continue;
         if (!seen.insert(i.h).second)
             continue;
@@ -260,12 +264,12 @@ inline Row dress(const Row& game, bool trusted, const Donor& d, const Settings& 
 // Without the donor (her pieces are out of memory for a moment): Lucia's own whole body, so she never shows half of one.
 inline bool own_whole(const Row& r)
 {
-    return std::all_of(std::begin(LUCIA_WHOLE), std::end(LUCIA_WHOLE), [&](uint32_t h) { return has(r, h); });
+    return std::all_of(who->whole.begin(), who->whole.end(), [&](uint32_t h) { return has(r, h); });
 }
 inline Row own(const Row& game, const Donor& d, const Settings& s, const Kinds& k, const Memory& m)
 {
     Row body;
-    for (const uint32_t h : LUCIA_OWN)
+    for (const uint32_t h : who->own)
         body.push_back({h, 0x44e21c90});
     return compose(game, false, body, Bare{anatomy::LUCIA_NIPPLES, 0}, d, s, k, m);
 }

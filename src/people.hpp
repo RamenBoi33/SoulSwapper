@@ -11,11 +11,13 @@
 #include <string>
 #include "body_variants.hpp"
 #include "game_owned.hpp"
+#include "men_tables.hpp"
 #include "people_tables.hpp"
 #include "skin_pieces.hpp"
 #include "shape_layers.hpp"
 #include "stock.hpp"
 #include "rule.hpp"
+#include <span>
 
 namespace people {
 constexpr uint32_t P_FACE = 0xea24b45e, P_HEAD = 0x378ad10c, P_UPPER = 0x3817131d, P_LOWER = 0x44925bfd, P_TEETH = 0x96edae5c, P_COMMON = 0xf87ba513, P_BROW_COLOUR = 0xbc5d1108;
@@ -47,6 +49,7 @@ struct Person {
     std::map<uint32_t, uint32_t> drawn;   // the skin layer such a piece carries, read with it: its name is found by that
     std::vector<Tint> skin;             // the flushes and tans the game put on them (skin.hpp)
     bool seen = false;                  // ... looked at: it may be none
+    bool male = false;                  // the same of a man who is not in MEN
     bool female = false;                // the game said so when they were saved (people who are not in WOMEN)
     bool builtin = false;               // the salon woman of donor.txt, and Lucia herself
     bool plain = false;                 // Lucia herself
@@ -60,11 +63,27 @@ struct Fit {
     Row left;              // what stays off, for the log
 };
 
-inline const tables::Woman* woman(uint64_t model)
+inline std::span<const tables::Woman> folk(bool men) { return men ? std::span<const tables::Woman>(tables::MEN) : std::span<const tables::Woman>(tables::WOMEN); }
+inline std::span<const tables::Woman> folk() { return folk(rule::who->man); }  // the ones who can go on whom the mod is about: women on Lucia, men on Jason
+inline const tables::Woman* listed(uint64_t model, bool man)
 {
-    const auto* e = std::end(tables::WOMEN);
-    const auto* it = std::lower_bound(std::begin(tables::WOMEN), e, model, [](const tables::Woman& w, uint64_t m) { return w.model < m; });
-    return it != e && it->model == model ? it : nullptr;
+    const auto all = folk(man);
+    const auto it = std::lower_bound(all.begin(), all.end(), model, [](const tables::Woman& w, uint64_t m) { return w.model < m; });
+    return it != all.end() && it->model == model ? &*it : nullptr;
+}
+inline const tables::Woman* woman(uint64_t model) { return listed(model, false); }
+// A man's hair but that of his head, by where it goes: the piece and its colour.
+enum HairZone { CHEST_HAIR, LEG_HAIR, ARMPIT_HAIR, HAIR_ZONES, BEARD = HAIR_ZONES };  // the beard is the barber's: never touched
+inline constexpr const char* HAIR_NAMES[HAIR_ZONES] = {"Chest hair", "Leg hair", "Armpit hair"};
+inline int hair_zone(uint32_t place)
+{
+    switch (place) {
+    case 0x775184b7: case 0xc551e613: return CHEST_HAIR;
+    case 0x904bb7ce: case 0x926f8865: return LEG_HAIR;
+    case 0x13cf4b00: case 0x6f3150ce: return ARMPIT_HAIR;
+    case 0x44d2709f: case 0x435c1aa9: case 0x1a19ee85: case 0x9b1a6338: return BEARD;
+    default: return -1;
+    }
 }
 inline uint32_t known_place(uint32_t h) { return rule::place_of(h); }
 inline int place_kind(uint32_t place);
@@ -91,6 +110,7 @@ inline int place_kind(uint32_t place)
 // "" when this is an adult woman, else what to tell the user. Who it is does not matter: any woman of the game can be used,
 // listed by name or not. A child never: the game's children are known by their models and by their parts, and a body of a
 // child's size is refused whoever it is. A size that could not be read is a no.
+// For Jason the same of a man; the ones whose names leave a doubt (MEN_UNSURE) are refused as well.
 inline std::string allowed(const Person& p)
 {
     if (!p.model || p.items.size() < 3)
@@ -100,8 +120,10 @@ inline std::string allowed(const Person& p)
     for (const auto& i : p.items)
         if (rule::in(tables::CHILD, i.h))
             return "Only adults can be used.";
-    if (!woman(p.model) && !p.female)
-        return "Only women can be used.";
+    if (rule::who->man && std::binary_search(std::begin(tables::MEN_UNSURE), std::end(tables::MEN_UNSURE), p.model))
+        return "Not certain to be an adult.";
+    if (rule::who->man ? p.female || (!listed(p.model, true) && !p.male) : !woman(p.model) && !p.female)
+        return rule::who->man ? "Only men can be used." : "Only women can be used.";
     if (!(p.stature >= MIN_STATURE && p.stature < 2.f))
         return "Not certain to be an adult.";
     return "";
@@ -140,6 +162,8 @@ inline bool other_layer(const Piece& i, const rule::Kinds& kinds, const Person& 
 {
     const uint32_t place = i.place ? i.place : known_place(i.h);
     if (!place || rule::tattoo_place(place) || rule::clothing(i.h) || kinds.of(i.h) >= 0 || rule::anatomy_piece(i.h) || rule::in(tables::CHILD, i.h))
+        return false;
+    if (rule::who->man && (hair_zone(place) >= 0 || place == 0x2a7a13a4 || place == 0x8c8f5410))  // his hair has rows of its own; what is under his underwear stays the game's
         return false;
     for (const auto& l : LOOK_PLACES)
         if (l.place == place)
@@ -182,7 +206,7 @@ inline Fit fit(const Person& p, const rule::Kinds& kinds, bool build = true, int
             ++f.layers;
         if (kind == 2)
             ++f.marks;
-        if (kind == 3 || (kind == 0 && (!place || !p.layers)) || (kind == 2 && (!p.marks || skin_tables::carried_by(i.h)))) {  // (freckles the skin pickers can show go on as their layer, not as her piece)
+        if (kind == 3 || (kind == 0 && (!place || !p.layers)) || (kind == 2 && (!p.marks || (skin_tables::carried_by(i.h) && !rule::who->man)))) {  // (freckles the skin pickers can show go on as their layer, not as her piece)
             f.left.push_back({i.h, i.v});
             continue;
         }
@@ -203,9 +227,9 @@ inline Fit fit(const Person& p, const rule::Kinds& kinds, bool build = true, int
             d.under.insert(i.h);
     }
     if (!teeth)  // hers were left off (a grill) or not read: the ones nearly everybody has
-        d.core.push_back({0x9a20772d, BASE});
-    if (!common && !rule::has(d.core, 0xadb206b7))
-        d.core.push_back({0xadb206b7, BASE});
+        d.core.push_back({rule::who->teeth, BASE});
+    if (!common && !rule::has(d.core, rule::who->common))
+        d.core.push_back({rule::who->common, BASE});
     if (const auto why = d.check(); !why.empty())
         f.no = d.head ? "No whole body was found on her: only her proportions can be copied." : "No head piece was found on her: only her proportions can be copied.";
     else if (!d.face)
@@ -247,6 +271,7 @@ inline constexpr Slider SLIDERS[] = {
     {0x7e5f130b, 0x49c5ac98, "Forearm fat", 4},       {0x33c4e1ea, 0, "Forearm muscle", 4},
     {0x722b3991, 0xe79422cf, "Back fat", 5},          {0x083e8443, 0, "Back muscle", 5},               {0x334633c1, 0xefc4dbff, "Neck fat", 5},
     {0x97d111cf, 0, "Neck muscle", 5}};
+inline bool hers_only(const Slider& s) { return (s.tab == 0 && s.up != 0xa064c82b && !s.game()) || s.up == 0x6c83d62b; }  // the breasts, and a control of the hips that Jason's body does not have
 inline float slider_of(const std::map<uint32_t, float>& shape, const Slider& s)
 {
     const auto a = shape.find(s.up), b = shape.find(s.down);
@@ -277,6 +302,8 @@ inline void write(std::ostream& f, const Person& p)
     snprintf(b, sizeof b, "model %016llx\noutfit %08x\nstature %.4f\nmarks %d\nlayers %d\n", static_cast<unsigned long long>(p.model), p.outfit, p.stature, p.marks, p.layers), f << b;
     if (p.female)
         f << "female 1\n";
+    if (p.male)
+        f << "male 1\n";
     if (!p.bring[0] || !p.bring[1] || !p.bring[2] || !p.bring[3])
         f << "bring " << p.bring[0] << " " << p.bring[1] << " " << p.bring[2] << " " << p.bring[3] << "\n";
     if (p.build)
@@ -324,6 +351,8 @@ inline Person read(std::istream& f)
             p.build = n != 0;
         else if (sscanf(l.c_str(), "female %d", &n) == 1)
             p.female = n != 0;
+        else if (sscanf(l.c_str(), "male %d", &n) == 1)
+            p.male = n != 0;
         else if (sscanf(l.c_str(), "group %x %x", &a, &b) == 2) {
             if (a && b && p.groups.size() < 255)
                 p.groups[a] = b;
@@ -349,7 +378,7 @@ inline Person read(std::istream& f)
             if (std::isfinite(x) && std::fabs(x) <= 2.f)
                 p.sliders[a] = x;
     }
-    if (const auto* w = woman(p.model); w && p.name.empty())
+    if (const auto* w = listed(p.model, rule::who->man); w && p.name.empty())
         p.name = clean_name(w->name);
     return p;
 }
@@ -360,7 +389,7 @@ inline void take_off_others(rule::Donor& d, const std::unordered_set<uint32_t>& 
     d.off.insert(worn.begin(), worn.end());
     for (const auto& i : d.core)
         d.off.erase(i.h);
-    for (const uint32_t h : LUCIA_BODY)  // stock pieces: put in and taken out by the rule itself
+    for (const uint32_t h : rule::who->body)  // stock pieces: put in and taken out by the rule itself
         d.off.erase(h);
     std::erase_if(d.off, [](uint32_t h) { return rule::anatomy_piece(h); });  // so are nipples and vulvas: bodies share them
 }

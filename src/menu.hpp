@@ -28,6 +28,7 @@ struct MenuRow {
     int c0 = 0, c1 = 0, knob = -1;  // and the colour its knob shows
 };
 enum Typing { T_NONE, T_PERSON, T_CHAR, T_EYE_NEW, T_EYE };
+int g_menu_side = 0;  // the giant tab that is open: 0 Lucia, 1 Jason
 struct Menu {
     bool open = false;
     Page page = Page::Main;
@@ -59,7 +60,7 @@ enum Act {
     A_NONE, A_ADD, A_PEOPLE, A_OPEN, A_BODY, A_EYES, A_PUT, A_COPY, A_RENAME, A_REMOVE, A_SLIDE, A_SLIDE_CLEAR, A_TAB_CLEAR, A_BOUNCE, A_BOUNCE_CLEAR,
     A_MIX, A_EYES_ON, A_EYES_OFF, A_PRESET, A_EYE_SAVE, A_EYE_USE, A_EYE_RENAME, A_EYE_REMOVE, A_SKIN, A_SKIN_SET, A_SKIN_CLEAR, A_PICK, A_TAN_SHAPE, A_VEIN_KIND, A_NUDE,
     A_CHARS, A_CHAR_NEW, A_CHAR_OPEN, A_CHAR_USE, A_CHAR_OVER, A_CHAR_RENAME, A_CHAR_REMOVE, A_TRY, A_CAM_RESET, A_TAB, A_RESET, A_BACK,
-    A_OTHERS, A_OTHER, A_UNDO, A_FIND, A_FETCH, A_FIELD, A_FOLD, A_BODY_VARIANT, A_OWN_WEIGHT
+    A_OTHERS, A_OTHER, A_UNDO, A_FIND, A_FETCH, A_FIELD, A_FOLD, A_BODY_VARIANT, A_OWN_WEIGHT, A_HAIR
 };
 struct Preset {
     const char* name;
@@ -93,7 +94,8 @@ void rgb_hsv(int rgb, float* o)
 }
 // The Sliders page: the body's tabs, and one more for the bounce.
 constexpr int BODY_TABS = static_cast<int>(std::size(people::TABS)), BOUNCE_TAB = BODY_TABS, SKIN_TAB = BODY_TABS + 1, TABS = BODY_TABS + 2;
-constexpr const char* tab_name(int k) { return k < BODY_TABS ? people::TABS[k] : k == BOUNCE_TAB ? "Bounce" : "Skin"; }
+int tabs() { return TABS; }  // Jason has "Hair" where Lucia has "Bounce"
+const char* tab_name(int k) { return g_side && k == BOUNCE_TAB ? "Hair" : k < BODY_TABS ? people::TABS[k] : k == BOUNCE_TAB ? "Bounce" : "Skin"; }
 
 // ---- Keys: from the window's thread to the tick
 enum class In { Key, Move, Down, Up, Wheel, MDown };
@@ -192,7 +194,7 @@ DWORD WINAPI ui_run(void* self)
                 SetFocus(w);
                 ClipCursor(nullptr);  // the game keeps the pointer in its middle
                 if (!shown)
-                    SetCursorPos(o.x + static_cast<int>(area.bottom * 0.42f), o.y + static_cast<int>(area.bottom * 0.155f));  // on the menu
+                    SetCursorPos(o.x + static_cast<int>(area.bottom * 0.42f), o.y + static_cast<int>(area.bottom * 0.23f));  // on the menu
                 shown = true;
             }
         } else if (shown) {
@@ -230,13 +232,15 @@ struct Picture {
     std::vector<MenuRow> rows;
     int cur = 0, top = 0;
     bool hot = false, main = false;
+    int side = 0;
 };
 // Where things are, in a picture 1080 high. The drawing and the mouse go by the same numbers.
 namespace at {
-constexpr float X = 48, Y = 70, W = 660, HEAD = 116, ROWS = Y + HEAD + 12, LINE = 34, BAR = 360, BAR_END = 540, TAB_W = (W - 16) / static_cast<float>(TABS), BACK = X + W - 98, BACK_W = 84, BACK_Y = Y + 12, BACK_H = 30;
+constexpr float NOTE_Y = 70, WHO_Y = 60, WHO_H = 104, WHO_W = 326, WHO_STEP = 334;  // a notice while the menu is closed; the two giant tabs over the menu
+constexpr float X = 48, Y = 150, W = 660, HEAD = 116, ROWS = Y + HEAD + 12, LINE = 34, BAR = 360, BAR_END = 540, TAB_W = (W - 16) / static_cast<float>(TABS), BACK = X + W - 98, BACK_W = 84, BACK_Y = Y + 12, BACK_H = 30;
 constexpr float RESET = X + W - 70, RESET_W = 54, VALUE = RESET - 10;  // on a row with a bar: its value ends at VALUE, then the reset button
 constexpr float STEP_L = X + W - 236, STEP_R = X + W - 46, STEP_W = 30;   // the arrows of a row that is one of a list
-constexpr int SHOWN = 20;
+constexpr int SHOWN = 19;
 constexpr float FACE = 104, FACE_X = X + 26, FACE_Y = Y - 10, TITLE = X + 158;  // the face on its blob at the left of the head, over the top edge; the title beside it
 float scale(float height) { return std::clamp(height / 1080.f, 0.6f, 3.f); }
 }  // namespace at
@@ -272,7 +276,7 @@ void VISE_CALL on_hud(void*, const vise_draw_api_v1* d)
     struct C {
         float r, g, b;
     };
-    constexpr C BG{0.071f, 0.031f, 0.071f}, PINK{1.f, 0.106f, 0.608f}, LIME{0.549f, 1.f, 0.102f}, ORANGE{1.f, 0.416f, 0.f}, AMBER{1.f, 0.541f, 0.122f}, WHITE{1, 1, 1}, GREY{0.42f, 0.353f, 0.42f}, DIM{0.74f, 0.68f, 0.74f};
+    const C BG{0.071f, 0.031f, 0.071f}, PINK = p.side ? C{0.f, 0.984f, 1.f} : C{1.f, 0.106f, 0.608f}, LIME{0.549f, 1.f, 0.102f}, ORANGE{1.f, 0.416f, 0.f}, AMBER = p.side ? C{1.f, 0.482f, 0.f} : C{1.f, 0.541f, 0.122f}, HEAD = p.side ? AMBER : ORANGE, WHITE{1, 1, 1}, GREY{0.42f, 0.353f, 0.42f}, DIM{0.74f, 0.68f, 0.74f};
     static constexpr int LEFT = VISE_TEXT_ALIGN_LEFT, MID = VISE_TEXT_ALIGN_CENTER, RIGHT = VISE_TEXT_ALIGN_RIGHT, BOLD = VISE_TEXT_WEIGHT_BOLD;
     const auto rect = [&](float rx, float ry, float rw, float rh, C c, float a = 1, float round = 0) { d->draw_rect(d->ctx, rx, ry, rw, rh, c.r, c.g, c.b, a, round); };
     const auto frame = [&](float rx, float ry, float rw, float rh, C c, float th) { rect(rx, ry, rw, th, c), rect(rx, ry + rh - th, rw, th, c), rect(rx, ry + th, th, rh - 2 * th, c), rect(rx + rw - th, ry + th, th, rh - 2 * th, c); };
@@ -305,7 +309,7 @@ void VISE_CALL on_hud(void*, const vise_draw_api_v1* d)
     };
     const auto lit = [&](float tx, float ty, const std::string& t, float size, C c, int align = LEFT, bool fat = true) { say(tx + 1.5f * s, ty + 1.5f * s, t, size, C{0, 0, 0}, align, false), say(tx, ty, t, size, c, align, fat); };
     const float w = at::W * s, x = at::X * s, line = at::LINE * s;
-    float y = at::Y * s;
+    float y = at::NOTE_Y * s;
     if (!p.open) {
         if (p.say.empty())
             return;
@@ -317,13 +321,26 @@ void VISE_CALL on_hud(void*, const vise_draw_api_v1* d)
         lit(x + 24 * s, y + 13 * s, t, z, WHITE);
         return;
     }
+    y = at::Y * s;
     const int n = static_cast<int>(p.rows.size()), from = std::clamp(p.top, 0, std::max(0, n - at::SHOWN)), to = std::min(n, from + at::SHOWN);
     const float rows_h = at::LINE * (to - from), h = (at::HEAD + rows_h + 92) * s, bottom = y + h, head = at::HEAD * s;
     for (const auto& [dx, dw, len] : std::initializer_list<std::array<float, 3>>{{10, 14, 20}, {36, 13, 46}, {58, 20, 78}, {148, 17, 50}, {176, 13, 26}, {300, 14, 44}, {322, 20, 92}, {352, 12, 22}, {436, 15, 38}, {460, 13, 20}, {556, 19, 64}, {586, 14, 34}, {630, 16, 18}})
         rect(x + dx * s, bottom - dw * s, dw * s, (len + dw) * s, PINK, 1, dw * s / 2);  // the foot's paint runs down
+    for (const int k : {1 - p.side, p.side}) {  // the giant tabs: the open one is higher, in its colour, and goes over into the menu
+        const bool on = k == p.side;
+        const float bx = x + at::WHO_STEP * k * s, by = (at::WHO_Y + (on ? 0 : 14)) * s, bw = at::WHO_W * s, bh = at::WHO_H * s;
+        rect(bx - 4 * s, by - 4 * s, bw + 8 * s, bh + 6 * s, on ? PINK : GREY, 1, 16 * s);
+        rect(bx, by, bw, bh, on ? PINK : BG, 1, 13 * s);
+        const std::string name = upper(WHOS[k]->name);
+        const float size = on ? 34.f : 24.f, tx = bx + bw / 2, ty = by + (on ? 14 : 13) * s;
+        if (on)
+            for (const auto& [ox, oy] : std::initializer_list<std::array<float, 2>>{{-1, 0}, {1, 0}, {0, -1}, {0, 1}, {-0.7f, -0.7f}, {0.7f, -0.7f}, {-0.7f, 0.7f}, {0.7f, 0.7f}})
+                say(tx + ox * 3 * s, ty + oy * 3 * s, name, size, BG, MID, false);
+        say(tx, ty, name, size, on ? WHITE : DIM, MID, on);
+    }
     rect(x - 4 * s, y - 4 * s, w + 8 * s, h + 8 * s, PINK);  // the edge
     rect(x, y, w, h, BG);
-    rect(x, y, w, head, ORANGE);  // the head, and pink paint across it
+    rect(x, y, w, head, HEAD);  // the head, and pink paint across it
     rect(x, y + 12 * s, 260 * s, 64 * s, PINK, 1, 32 * s);
     rect(x + 180 * s, y + 34 * s, 270 * s, 66 * s, PINK, 1, 33 * s);
     rect(x + 400 * s, y + 6 * s, 260 * s, 62 * s, PINK, 1, 31 * s);
@@ -363,13 +380,15 @@ void VISE_CALL on_hud(void*, const vise_draw_api_v1* d)
         const MenuRow& r = p.rows[i];
         const bool on = i == p.cur;
         if (r.act == A_TAB) {
-            for (int k = 0; k < TABS; ++k) {
-                const float tx = x + (8 + at::TAB_W * k) * s, tw = at::TAB_W * s - 4 * s, th = line - 5 * s;
+            constexpr int count = TABS;
+            const float tab_w = (at::W - 16) / count;
+            for (int k = 0; k < count; ++k) {
+                const float tx = x + (8 + tab_w * k) * s, tw = tab_w * s - 4 * s, th = line - 5 * s;
                 const bool now = k == r.arg;
                 if (now)
                     rect(tx + 2 * s, y, tw, th, ORANGE);
                 frame(tx + 2 * s, y, tw, th, now ? (on ? LIME : ORANGE) : GREY, (now && on ? 3 : 2) * s);  // lime round it: the keys are on the tabs
-                say(tx + at::TAB_W * s / 2, y + 7 * s, upper(tab_name(k)), 14, now ? BG : WHITE, MID, now);
+                say(tx + tab_w * s / 2, y + 7 * s, upper(p.side && k == BOUNCE_TAB ? "Hair" : k < BODY_TABS ? people::TABS[k] : k == BOUNCE_TAB ? "Bounce" : "Skin"), 14, now ? BG : WHITE, MID, now);
             }
             continue;
         }
@@ -489,7 +508,7 @@ std::string state_of(const people::Person& p)
     if (std::string t; on_her(p)) {
         for (int i = 0; i < 4; ++i)
             if (is[i])
-                t += (t.empty() ? "" : ", ") + std::string(BRING_NAMES[i]);
+                t += (t.empty() ? "" : ", ") + std::string(bring_name(i));
         return t + " on Lucia";
     }
     if (p.builtin)
@@ -541,7 +560,7 @@ bool bounce_plain()
 }
 bool all_plain()
 {
-    return g_look == "lucia" && g_shape_of == "lucia" && g_marks_of.empty() && g_tints_of.empty() && iris::want < 0 && !skin::any() && g_sliders.empty() && g_kept.empty() && !jiggle::any();
+    return g_look == rule::who->file && g_shape_of == rule::who->file && g_marks_of.empty() && g_tints_of.empty() && (!g_side || std::all_of(std::begin(g_hair.mode), std::end(g_hair.mode), [](int m) { return !m; })) && g_sliders.empty() && g_kept.empty() && !skin::any() && iris::want < 0 && (g_side || !jiggle::any());
 }
 std::string name_of(const std::string& file)
 {
@@ -551,13 +570,14 @@ std::string name_of(const std::string& file)
 std::string on_lucia()
 {
     std::string t = name_of(g_look);
-    const std::pair<const std::string*, const char*> more[] = {{&g_shape_of, "proportions"}, {&g_marks_of, "freckles"}, {&g_tints_of, "tan"}};
+    const std::pair<const std::string*, const char*> more[] = {{&g_shape_of, "proportions"}, {&g_marks_of, bring_name(2)}, {&g_tints_of, bring_name(3)}};
     for (const auto& [who, what] : more)
         if (!who->empty() && *who != g_look && person(*who))
             t += " + " + name_of(*who) + "'s " + what;
     return t;
 }
-constexpr const char* BRING_ROWS[4] = {"Head, face and body (with their skin colour)", "Proportions", "Freckles and moles", "Tan and flush"};
+constexpr const char* BRING_ROWS[2][4] = {{"Head, face and body (with their skin colour)", "Proportions", "Freckles and moles", "Tan and flush"},
+                                                 {"Head, face and body (with their skin colour)", "Proportions", "Body hair and freckles", "Tan and flush"}};
 std::string clipped(std::string t, size_t most = 60) { return t.size() > most ? t.substr(0, most - 3) + "..." : t; }
 std::string pick_text(int k, int zone)
 {
@@ -590,6 +610,11 @@ const char* row_help(const MenuRow& r)
 {
     constexpr const char* BRING[5] = {"Her face, head and body, in her own skin colour.", "Her sizes: breasts, waist, hips, legs. Not fat or muscle.", "Hers in place of the ones on Lucia now.",
                                       "Her tan lines, sunburn and tint, in place of Lucia's.", "Off: Lucia keeps her own. On: as fat or fit as this woman."};
+    if (g_side && r.act == A_COPY) {
+        constexpr const char* HIS[5] = {"His face, head and body, in his own skin colour.", "His sizes: chest, waist, hips, legs. Not fat or muscle.", "His body hair, freckles and moles, in place of Jason's.",
+                                        "His tan lines, sunburn and tint, in place of Jason's.", "Off: Jason keeps his own. On: as fat or fit as this man."};
+        return r.arg >= 0 && r.arg < 5 ? HIS[r.arg] : "";
+    }
     switch (r.act) {
     case A_COPY: return r.arg >= 0 && r.arg < 5 ? BRING[r.arg] : "";
     case A_PUT: return "Puts on what is switched on below. The rest of Lucia stays.";
@@ -627,7 +652,7 @@ void menu_rows()
         auto& r = add(name, A_SKIN_SET, v ? (two && v > 0 ? "+" : "") + std::to_string(v) + " %" : two ? "as it is" : "off", true, what);
         r.bar = two ? (v + 100) / 200.f : v / 100.f, r.reset = v != own.amount[what], r.arg2 = two;
     };
-    const auto nude = [&] { add("View her nude", A_NUDE, "for the sliders", true).tick = g_nude_on; };
+    const auto nude = [&] { add(g_side ? "View him nude" : "View her nude", A_NUDE, "for the sliders", true).tick = g_nude_on; };
     people::Person* p = person(m.file);
     if ((m.page == Page::Person || m.page == Page::Others) && !p)
         m.page = Page::Main, m.back.clear(), m.cur = 0;
@@ -635,14 +660,17 @@ void menu_rows()
         m.page = Page::Characters, m.cur = 0;
     char nearby[80] = "nobody near";
     if (!g_near.name.empty())
-        snprintf(nearby, sizeof nearby, "%.40s, %.1f m", g_near.ok ? g_near.name.c_str() : "only a man", g_near.away);
+        snprintf(nearby, sizeof nearby, "%.40s, %.1f m", g_near.ok ? g_near.name.c_str() : g_side ? "only somebody else" : "only a man", g_near.away);
     if (m.page == Page::Main) {
         const Character* c = character(g_character);
         const int moved = sliders_moved();
         head("Lucia now");
         add("Saved women", A_PEOPLE, g_change.on ? "loading..." : clipped(on_lucia(), 44));
-        add("Body and skin", A_BODY, moved ? std::to_string(moved) + (moved == 1 ? " slider moved" : " sliders moved") : skin::any() ? "skin changed" : jiggle::any() ? "bounce on" : "");
-        add("Eye colour", A_EYES, iris::want < 0 ? "her own" : "").rgb = iris::want;
+        if (g_side)
+            add("Body, skin and hair", A_BODY, moved ? std::to_string(moved) + (moved == 1 ? " slider moved" : " sliders moved") : skin::any() ? "skin changed" : g_hair.any() ? "hair changed" : "");
+        else
+            add("Body and skin", A_BODY, moved ? std::to_string(moved) + (moved == 1 ? " slider moved" : " sliders moved") : skin::any() ? "skin changed" : jiggle::any() ? "bounce on" : "");
+        add("Eye colour", A_EYES, iris::want < 0 ? (g_side ? "his own" : "her own") : "").rgb = iris::want;
         add("Use Lucia's weight and muscle", A_OWN_WEIGHT, "always", true).tick = g_own_weight;
         head("Characters");
         add("Save as a new character", A_CHAR_NEW);
@@ -651,7 +679,7 @@ void menu_rows()
         add("Load a character", A_CHARS, g_characters.empty() ? "none saved" : std::to_string(g_characters.size()) + " saved");
         head("View");
         nude();
-        if (const uintptr_t me = player_ptr(); me && !is_lucia(me))
+        if (const uintptr_t me = player_ptr(); me && !is_mine(me))
             add("Test in game", A_NONE, "requires playing as character");  // grey, and the keys pass over it
         else
             add("Test in game", A_TRY, "play as shown");
@@ -661,7 +689,7 @@ void menu_rows()
         add(m.sure == A_RESET ? "Back to normal Lucia: once more to confirm" : "Back to normal Lucia", A_RESET, all_plain() ? "on" : "");
     } else if (m.page == Page::People) {
         add("Save the woman nearest to you", A_ADD, nearby);
-        add("Search all the women of the game", A_FIND, std::to_string(std::size(tables::WOMEN)));
+        add("Search all the women of the game", A_FIND, std::to_string(people::folk().size()));
         head("The bucket");
         for (const auto& x : g_people) {
             auto& r = add(x.name, A_OPEN, state_of(x));
@@ -669,12 +697,12 @@ void menu_rows()
         }
     } else if (m.page == Page::Find) {  // letters go into the search all the time, the arrows and Enter choose
         add(m.find, A_FIELD).field = true;
-        const auto woman = [&](int i) { add(tables::WOMEN[i].name, A_FETCH, g_fetch.step != Fetch::Off && g_fetch.step != Fetch::Late && g_fetch.at == i ? "fetching..." : "", false, i); };
+        const auto woman = [&](int i) { add(people::folk()[i].name, A_FETCH, g_fetch.step != Fetch::Off && g_fetch.step != Fetch::Late && g_fetch.at == i ? "fetching..." : "", false, i); };
         if (m.find.empty()) {  // the four lists, one open at a time
             for (int g = 0; g < women::GROUPS; ++g) {
-                add(women::NAMES[g], A_FOLD, std::to_string(women::of(g).size()), false, g).fold = m.fold == g;
+                add(women::NAMES[g], A_FOLD, std::to_string(women::of(g, g_side != 0).size()), false, g).fold = m.fold == g;
                 if (m.fold == g)
-                    for (const int i : women::of(g))
+                    for (const int i : women::of(g, g_side != 0))
                         woman(i);
             }
         } else {  // everybody whose name fits, the saved ones first
@@ -691,8 +719,8 @@ void menu_rows()
             close();
             for (int g = 0; g < women::GROUPS; ++g) {
                 head(women::NAMES[g]);
-                for (const int i : women::of(g))
-                    if (finds(tables::WOMEN[i].name, m.find))
+                for (const int i : women::of(g, g_side != 0))
+                    if (finds(people::folk()[i].name, m.find))
                         woman(i);
                 close();
             }
@@ -706,7 +734,7 @@ void menu_rows()
             add(f.no, A_NONE);
         head("What comes across from her");
         for (int i = 0; i < 4; ++i)
-            add(BRING_ROWS[i], A_COPY, i > 1 && !p->plain && !has_own(*p, i) ? "she has none" : "", true, i).tick = p->bring[i];
+            add(BRING_ROWS[g_side][i], A_COPY, i > 1 && !p->plain && !has_own(*p, i) ? "she has none" : "", true, i).tick = p->bring[i];
         if (brings_build(*p))
             add("Her build, over Lucia's own fat and muscle", A_COPY, g_own_weight ? "Lucia's is on" : !p->bring[0] ? "only with her body" : "", true, 4).tick = p->build && !g_own_weight;
         if (!p->builtin) {
@@ -753,7 +781,7 @@ void menu_rows()
         add("", A_TAB, "", true, m.tab);
         if (m.tab < BODY_TABS) {
             for (int i = 0; i < static_cast<int>(std::size(people::SLIDERS)); ++i)
-                if (const auto& s = people::SLIDERS[i]; s.tab == m.tab) {
+                if (const auto& s = people::SLIDERS[i]; s.tab == m.tab && !(g_side && people::hers_only(s))) {
                     const float v = slider_at(s);
                     auto& r = add(s.name, A_SLIDE, games_own(s) ? "game's" : signed_text(v), true, i);
                     r.bar = std::clamp((v + 1) / 2, 0.f, 1.f), r.reset = slid(s), r.arg2 = 1;
@@ -761,6 +789,15 @@ void menu_rows()
             head("");
             add("Reset this tab", A_TAB_CLEAR);
             add(m.sure == A_SLIDE_CLEAR ? "Reset every slider: once more to confirm" : "Reset every slider", A_SLIDE_CLEAR, moved_text());
+        } else if (g_side && m.tab == BOUNCE_TAB) {
+            head("Body hair");
+            for (const int z : {people::CHEST_HAIR, people::LEG_HAIR, people::ARMPIT_HAIR}) {
+                const people::Person* from = hair_source(z);
+                auto& r = add(people::HAIR_NAMES[z], A_HAIR, g_hair.mode[z] == Hair::NONE ? "none" : g_hair.mode[z] == Hair::AS_IS && from ? (hair_of(*from, z).empty() ? "none, like " : "") + clipped(from->name, 22) : "Jason's own", true, z);
+                r.step = true, r.reset = g_hair.mode[z] != Hair::AS_IS;
+            }
+            head("");
+            add("Bring another man's: his page, in \"Saved men\"", A_PEOPLE);
         } else if (m.tab == SKIN_TAB) {
             head("Whole body");
             amount("Lighter / darker", skin::TONE);
@@ -768,6 +805,8 @@ void menu_rows()
             amount("Pigment mix", skin::HUE);
             constexpr const char* HEADS[skin::PICKS] = {"Tan lines", "Sunburn and flush", "Freckles and moles", "Areolas", "Marks"};
             for (int k = 0; k < skin::PICKS; ++k) {
+                if (g_side && k == skin::PICK_AREOLA)
+                    continue;
                 head(HEADS[k]);
                 amount("Strength", skin::PICK_WHAT[k]);
                 m.rows.back().arg2 = 0;
@@ -784,13 +823,14 @@ void menu_rows()
                 }
             }
             head("Skin texture");
-            {
+            if (!g_side) {
                 const people::Person* p = person(g_look);
                 const bool any = p && body_choice(*p);
                 add("Body skin", A_BODY_VARIANT, any ? skin::body_name(skin::g_body_variant.load()) : "one kind only", true).step = any;
             }
             amount("Cellulite", skin::CELLULITE);
             amount("Stretch marks", skin::STRETCH);
+            if (!g_side) {
             head("Veins");
             amount("Chest", skin::VEINS);
             add("Kind on the chest", A_VEIN_KIND, skin::CHEST_KINDS[skin::g_chest_kind], true, 1).step = true;
@@ -799,6 +839,7 @@ void menu_rows()
             amount("Legs", skin::LEG_VEINS);
             add("Kind on the legs", A_VEIN_KIND, skin::LEG_KINDS[skin::g_leg_kind], true).step = true;
             amount("Blue", skin::BLUE_VEINS);
+            }
             head("Misc");
             amount("Cold / blue tint", skin::COLD);
             head("");
@@ -841,7 +882,7 @@ void menu_rows()
         char b[16];
         snprintf(b, sizeof b, "%06X", m.rgb);
         add("This colour", A_EYES_ON, b).rgb = m.rgb;
-        add("Her own eyes instead", A_EYES_OFF).tick = iris::want < 0;
+        add(g_side ? "His own eyes instead" : "Her own eyes instead", A_EYES_OFF).tick = iris::want < 0;
         head("Saved colours");
         const int saved = static_cast<int>(g_eye_colours.size());
         for (int i = 0; i < saved; ++i) {
@@ -857,6 +898,13 @@ void menu_rows()
         for (int i = 0; i < static_cast<int>(std::size(PRESETS)); ++i)
             add(PRESETS[i].name, A_PRESET, "", false, i).rgb = PRESETS[i].rgb;
     }
+    if (g_side)  // (what the user or the game named stays as it is)
+        for (auto& r : m.rows) {
+            if (!r.field && r.act != A_FETCH && r.act != A_OPEN && r.act != A_CHAR_OPEN && r.act != A_CHAR_OVER && r.act != A_OTHER)
+                r.text = worded(r.text);
+            if (r.act != A_PEOPLE && r.act != A_ADD)
+                r.value = worded(r.value);
+        }
     const int n = static_cast<int>(m.rows.size());
     m.cur = std::clamp(m.cur, 0, std::max(0, n - 1));
     for (int i = 0; i < n && !selectable(m.rows[m.cur]); ++i)  // never on a heading
@@ -880,6 +928,16 @@ void menu_go(Page to, const std::string& file = "")
         (to == Page::Character ? m.chr : m.file) = file;
     m.cur = to == Page::Sliders ? 1 : 0;
     m.drag = -1, m.top = 0;
+}
+void menu_who(int side)  // the other giant tab
+{
+    auto& m = g_menu;
+    if (side == g_menu_side)
+        return;
+    g_menu_side = side, enter(side);
+    m.page = Page::Main, m.back.clear(), m.file.clear(), m.chr.clear(), m.find.clear(), m.live.clear();
+    m.cur = m.top = m.tab = m.sure = 0, m.typing = T_NONE, m.drag = -1, m.near_at = 0, m.eye_wait = false, m.dirty = true;
+    g_say_until = 0;
 }
 void menu_close()
 {
@@ -951,13 +1009,21 @@ void menu_set(const MenuRow& r, float to)
             slide_to(s, v);
     }
 }
+void hair_set(int zone, int mode)
+{
+    g_hair.mode[zone] = mode;
+    ++g_rev, g_look_now.store(true);
+    save_active();
+}
 // A value back to its own: the person's, the game's, or nothing.
 void menu_reset(const MenuRow& r)
 {
     if (r.act == A_SLIDE) {
         g_sliders.erase(people::SLIDERS[r.arg].up), g_sliders.erase(people::SLIDERS[r.arg].down);
         shape_again();
-    } else if (r.act == A_SKIN_SET)
+    } else if (r.act == A_HAIR)
+        hair_set(r.arg, Hair::AS_IS);
+    else if (r.act == A_SKIN_SET)
         skin::set(r.arg, skin_own().amount[r.arg]), save_active();
     else if (r.act == A_BOUNCE)
         jiggle::set(r.arg, jiggle::DEF[r.arg]), save_active();
@@ -997,7 +1063,7 @@ void menu_adjust(const MenuRow& r, int dir)
         pick_shown(r.arg);
         save_active();
     } else if (r.act == A_TAB) {
-        m.tab = (m.tab + dir + TABS) % TABS, m.top = 0;
+        m.tab = (m.tab + dir + tabs()) % tabs(), m.top = 0;
     } else if (r.act == A_OWN_WEIGHT) {
         own_weight_set(!g_own_weight);
         say(g_own_weight ? "Lucia's own weight and muscle, whoever is on her." : "Each woman's own switch counts again.");
@@ -1010,6 +1076,15 @@ void menu_adjust(const MenuRow& r, int dir)
             save_active();
             look_again(g_look);
         }
+    } else if (r.act == A_HAIR) {  // as it is, off, and his own over another man's
+        int& mode = g_hair.mode[r.arg];
+        const int order[] = {Hair::AS_IS, Hair::OWN, Hair::NONE};
+        const bool from = hair_source(r.arg) != nullptr;
+        int at = static_cast<int>(std::find(std::begin(order), std::end(order), mode) - std::begin(order));
+        do
+            at = (at + (dir < 0 ? 2 : 1)) % 3;
+        while (order[at] == Hair::OWN && !from);
+        hair_set(r.arg, order[at]);
     } else if (r.act == A_NUDE) {
         g_nude_on = !g_nude_on;
         save_active();
@@ -1092,7 +1167,7 @@ void menu_enter(const MenuRow& r)
         break;
     case A_FETCH: fetch_start(r.arg); break;
     case A_OPEN: menu_go(Page::Person, r.file); break;
-    case A_BODY: menu_go(Page::Sliders); break;
+    case A_BODY: m.tab = std::min(m.tab, tabs() - 1), menu_go(Page::Sliders); break;
     case A_EYES:
         if (iris::want >= 0)
             m.rgb = iris::want;
@@ -1103,7 +1178,7 @@ void menu_enter(const MenuRow& r)
     case A_CHARS: menu_go(Page::Characters); break;
     case A_PUT: put_on(r.file); break;
     case A_TRY:
-        if (const uintptr_t me = player_ptr(); me && !is_lucia(me))
+        if (const uintptr_t me = player_ptr(); me && !is_mine(me))
             break;  // (the character was switched just now: the row is grey from the next look on)
         g_try_out = true;
         menu_close();
@@ -1143,7 +1218,7 @@ void menu_enter(const MenuRow& r)
         settings_clear();
         iris::wish(-1);
         g_character.clear(), g_nude_on = false;
-        change_to("lucia");
+        change_to(rule::who->file);
         break;
     case A_SKIN_CLEAR:
         if (!twice(A_SKIN_CLEAR))
@@ -1164,6 +1239,7 @@ void menu_enter(const MenuRow& r)
     case A_NUDE:
     case A_COPY: menu_adjust(r, 1); break;
     case A_BODY_VARIANT:
+    case A_HAIR:
     case A_OWN_WEIGHT: menu_adjust(r, 1); break;
     case A_OTHER: menu_adjust(r, 1); break;
     case A_OTHERS: menu_go(Page::Others, r.file); break;
@@ -1231,7 +1307,7 @@ void menu_enter(const MenuRow& r)
         }
         iris::wish(-1);
         save_active();
-        say("Her own eyes.", 3);
+        say(g_side ? "His own eyes." : "Her own eyes.", 3);
         break;
     default: break;
     }
@@ -1300,6 +1376,8 @@ void menu_key(int k)
         if (key_hit(g_add_key.load(), static_cast<uint32_t>(k), shift, ctrl, alt))
             return grab_start();
     }
+    if (k == VK_TAB && m.page != Page::Sliders)
+        return menu_who(1 - g_menu_side);
     const int n = static_cast<int>(m.rows.size());
     if (!n)
         return;
@@ -1414,6 +1492,8 @@ void menu_mouse(const Input& in)
     m.hot = x >= at::BACK && x < at::BACK + at::BACK_W && y >= at::BACK_Y && y < at::BACK_Y + at::BACK_H;
     if (m.hot && in.what == In::Down)
         return menu_back();
+    if (in.what == In::Down && y >= at::WHO_Y && y < at::Y - 4 && x >= at::X && x < at::X + at::W)
+        return menu_who(x >= at::X + at::WHO_STEP - 4);
     const int row = y < at::ROWS ? -1 : static_cast<int>((y - at::ROWS) / at::LINE);
     if (x < at::X + 8 || x >= at::X + at::W - 8 || row < 0 || row >= at::SHOWN || m.top + row >= n || !selectable(m.rows[m.top + row]))
         return;
@@ -1423,7 +1503,7 @@ void menu_mouse(const Input& in)
         return;
     const MenuRow r = m.rows[m.cur];
     if (r.act == A_TAB)
-        m.tab = std::clamp(static_cast<int>((x - at::X - 8) / at::TAB_W), 0, TABS - 1);
+        m.tab = std::clamp(static_cast<int>((x - at::X - 8) / ((at::W - 16) / tabs())), 0, tabs() - 1);
     else if (r.step)
         menu_adjust(r, x < at::STEP_L + at::STEP_W + 8 ? -1 : 1);
     else if (r.bar < 0)
@@ -1514,6 +1594,8 @@ void menu_tick()
             if (g_try_out)
                 say("The test in game is over.", 3);
             g_try_out = false;
+            if (const int played = side_of(player_ptr()); played >= 0)
+                menu_who(played);  // on the tab of whoever is played
             m.open = true, m.page = Page::Main, m.back.clear(), m.cur = 0, m.near_at = 0, m.drag = -1, m.hot = m.beside = m.turning = m.panning = false, m.top = 0;
             {
                 std::lock_guard<std::mutex> lk(g_key_mx);
@@ -1524,7 +1606,7 @@ void menu_tick()
         m.dirty = true;
     }
     if (g_want_add.exchange(false) && !g_loading)
-        grab_start(), m.dirty = true;
+        (m.open ? grab_start() : grab_any()), m.dirty = true;
     if (m.open && g_loading)
         menu_close(), m.dirty = true;
     std::vector<Input> keys;
@@ -1554,9 +1636,10 @@ void menu_tick()
         }
     }
     // Nude: while the menu is open, and after "Test in game" until the menu is opened again.
-    if (const bool b = (m.open || g_try_out) && g_nude_on; g_nude_now.exchange(b) != b)
-        g_look_now.store(true);
-    owners::soon = m.open;
+    // Only for the one whose tab is open: the other has his or her clothes back.
+    if (const bool b = (m.open || g_try_out) && g_nude_on; g_nude_now.exchange(b) != b || (b && g_nude_side != g_side))
+        g_nude_side = g_side, g_look_now.store(true);
+    owners::soon = m.open ? g_side : -1;
     if (const std::string f = std::exchange(g_fetch.done, ""); m.open && m.page == Page::Find && person(f))  // she was fetched: her page
         menu_go(Page::Person, f), menu_rows(), m.dirty = true;
     copy::tick(m.open);
@@ -1565,7 +1648,7 @@ void menu_tick()
         return;
     m.dirty = false, m.drawn_at = g_now + 0.2;
     Picture p;
-    p.open = m.open;
+    p.open = m.open, p.side = g_side;
     p.say = g_now < g_say_until ? g_say : "";
     if (m.open) {
         p.rows = m.rows, p.cur = m.cur, p.top = m.top, p.hot = m.hot, p.main = m.back.empty();
@@ -1586,7 +1669,7 @@ void menu_tick()
         }
         const bool bars = m.page == Page::Sliders;
         p.foot = m.typing ? "Type the name.  Enter: keep   Esc: leave it" : "Beside the menu:  drag: turn her   wheel: closer   middle button: move the picture";
-        p.foot2 = m.typing ? "" : std::string(bars ? "\"reset\" or Del: back to its own value.   " : "") + "Esc: back   " + key_name(g_menu_key.load()) + ": close";
+        p.foot2 = m.typing ? "" : std::string(bars ? "\"reset\" or Del: back to its own value.   " : "") + "Esc: back   " + key_name(g_menu_key.load()) + ": close" + (bars ? "" : std::string("   Tab: ") + WHOS[1 - g_side]->name);
         const char* help = (m.page == Page::Main || m.page == Page::Person || m.page == Page::Character || m.page == Page::Characters) && m.cur >= 0 && m.cur < static_cast<int>(m.rows.size()) ? row_help(m.rows[m.cur]) : "";
         if (m.typing)
             p.edit = "New name: " + m.text + "_";
@@ -1595,7 +1678,9 @@ void menu_tick()
         else if (p.say.empty() && m.page == Page::Eyes)
             p.say = iris::note;
         else if (p.say.empty() && m.page == Page::Sliders && m.tab == SKIN_TAB)
-            p.say = skin::g_note;
+            p.say = skin::note();
+        else if (p.say.empty() && m.page == Page::Sliders && m.tab == BOUNCE_TAB && g_side)
+            p.say = "The game's own till you change it here.";
         else if (p.say.empty() && m.page == Page::Sliders && m.tab == BOUNCE_TAB)
             p.say = !jiggle::g_note.empty() ? jiggle::g_note : jiggle::any() ? "Softness: a slower swing. Settling: how long it swings on." : "At 0 she moves as the game moves her.";
         else if (p.say.empty() && m.page == Page::People)
@@ -1604,6 +1689,11 @@ void menu_tick()
             p.say = "Enter or click: OFF, ON, ALL. Fat and muscle ones change the game's own.";
         else if (p.say.empty() && m.page == Page::Sliders)
             p.say = "Fat and muscle follow the game till you move them.";
+        if (g_side) {
+            if (m.page != Page::Person && m.page != Page::Others && m.page != Page::Character)
+                p.title = worded(p.title);
+            p.sub = worded(p.sub), p.say = worded(p.say), p.foot = worded(p.foot);
+        }
     }
     const bool any = p.open || !p.say.empty();
     {

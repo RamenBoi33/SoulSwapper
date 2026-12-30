@@ -19,9 +19,14 @@ struct Want {
     void again() { in = false, asked = -9, since = g_now, here = 0; }
 };
 std::map<uint32_t, Want> g_wants;
-bool soon = false;  // the menu is open: the nude view may be next
+struct Time {
+    bool loading = false;
+    double next = 0, early = 0;
+} g_time;
+int soon = -1;  // the menu is open on this one's tab (0 Lucia, 1 Jason): the nude view may be next
 
-// Every adult woman whose model has one of the outfits with a nude body's pieces; looked for once, some models a tick.
+// Every adult whose model has one of the outfits with a nude body's pieces (women, then men for a man's piece); looked for
+// once, some models a tick.
 struct NudeKit {
     uint32_t name;  // as OUTFIT_WITH has it: the game's own name of the outfit, not the one in the model's list
     Kit kit;
@@ -30,8 +35,9 @@ std::vector<NudeKit> g_nude_kits;
 bool nude_kits()
 {
     static size_t at = 0;
-    for (int k = 0; k < 40 && at < std::size(tables::WOMEN); ++k, ++at) {
-        const uint64_t model = tables::WOMEN[at].model;
+    constexpr size_t ALL = std::size(tables::WOMEN) + std::size(tables::MEN);
+    for (int k = 0; k < 40 && at < ALL; ++k, ++at) {
+        const uint64_t model = at < std::size(tables::WOMEN) ? tables::WOMEN[at].model : tables::MEN[at - std::size(tables::WOMEN)].model;
         const uintptr_t list = reinterpret_cast<uintptr_t (*)(uint64_t)>(g_base + S_PED_OUTFIT_LIST.rva)(model);
         uint32_t n = 0, h = 0;
         uintptr_t data = 0;
@@ -44,8 +50,8 @@ bool nude_kits()
                 g_nude_kits.push_back({static_cast<uint32_t>(o.v[1]), {model, h}});
     }
     static bool said = false;
-    if (at < std::size(tables::WOMEN) || said)
-        return at >= std::size(tables::WOMEN);
+    if (at < ALL || said)
+        return at >= ALL;
     said = true;
     std::string s;
     char b[40];
@@ -86,7 +92,7 @@ void need(uint32_t h, bool missed)
 }
 void tick()
 {
-    static bool loading = false;
+    auto& [loading, next, early] = g_time;
     if (g_loading) {
         loading = true;
         return;
@@ -97,23 +103,24 @@ void tick()
             if (!w.in)
                 w.again();
     }
-    static double next = 0;
     if (g_now < next)
         return;
     next = g_now + 0.05;
-    static double early = 0;
     if (g_now >= early) {  // what the nude view and the kept layers need is asked for before she stands there without it
         early = g_now + 1;
         const auto known = [](uint32_t h) {
             const Item i{h, people::BASE};
             return refused_raw(&i, 1) < 0;
         };
-        if (g_nude_on || soon)
+        if (!g_side && (g_nude_on || soon == g_side))
             for (const uint32_t h : {g_donor.bare.nipples, g_donor.bare.lower})
                 if (h && h != anatomy::LUCIA_NIPPLES && !g_wants.count(h) && !known(h))
                     need(h, false);
+        if (g_side && (g_nude_on || soon == g_side))  // another man's skin colour: a man's piece that comes with another model
+            if (const uint32_t h = man_piece_wanted(); h != anatomy::JASON_PIECE && !g_wants.count(h) && !known(h))
+                need(h, false);
         for (auto& [h, w] : g_wants)  // a load lets go of every model: asked for again while the piece is wanted
-            if (w.in && (is_kept(h) || h == g_donor.bare.nipples || h == g_donor.bare.lower) && !model_outfit_loaded(w.id, w.outfit))
+            if (w.in && (is_kept(h) || (g_side && (zone_of(h) >= 0 || h == man_piece_wanted())) || h == g_donor.bare.nipples || h == g_donor.bare.lower) && !model_outfit_loaded(w.id, w.outfit))
                 w.again();
     }
     for (auto& [h, w] : g_wants) {
@@ -152,7 +159,7 @@ void tick()
             continue;  // the pieces are listed a moment after the model
         w.in = true;
         g_refused.erase(h);
-        logf("owners: %016llx is in memory for %08x%s", static_cast<unsigned long long>(k.model), h, w.missed ? ": Lucia is dressed again" : "");
+        logf("owners: %016llx is in memory for %08x%s", static_cast<unsigned long long>(k.model), h, !w.missed ? "" : g_side ? ": Jason is dressed again" : ": Lucia is dressed again");
         if (!w.missed)
             continue;
         w.missed = false;

@@ -62,6 +62,14 @@ int main(int c, char** a)
         for (size_t i = 0; i < w.size(); ++i) if (clothing(w[i].h)) OK(i > body);
     }
     m = then;
+    for (const Row* in : {&native, &old, &good, &late}) {  // remember_salon = 0: no memory, the game's hair and makeup as they come
+        const Memory none;
+        OK(recall(*in, d, k, none) == *in);
+        const Row w = dress(*in, false, d, s, k, none);
+        OK(w == dress(*in, true, d, s, k, none));
+        for (const auto& i : *in) { int kind; if (choice(i, d, k, kind) && !face_hair(i.h)) OK(has(w, i.h)); }  // the game's salon pieces stay
+        for (const auto& [kind, i] : m.look) if (!has(*in, i.h)) OK(!has(w, i.h));                               // none of the remembered ones come
+    }
     {   // same pieces as the current mod's confirmed result
         Row w = dress(good, false, d, s, k, m); OK(w.size() == good.size() - 3);  // (less the donor's lashes and the two natural colours under her made-up pair)
         for (const auto& i : good) OK(has(w, i.h) != face_hair(i.h));

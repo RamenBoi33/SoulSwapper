@@ -1,5 +1,7 @@
 // Lucia's eye colour. The engine half (texture pools, bindings, the eye's material) is Modmee 0.41.1's iris_live.inc and
 // iris_surface.inc, unchanged where possible; the life cycle at the end is this mod's: the played Lucia, and the other Lucias after her.
+// Jason has the same, apart (0.10.0): the state from Tint to follow_next is one person's, swapped in both.hpp. The pool table is
+// the game's, one for both: a place is only given back while neither holds a colour of ours.
 // The game's own eye texture is never written: a recoloured copy goes into a file of ours and only her material is pointed at it.
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
@@ -1213,7 +1215,7 @@ void follow(uintptr_t ped, double now)
     it->check = now + 0.05;
     const auto tell = [&](const char* what) {
         if (it->told != what)
-            it->told = what, logf("eyes: another Lucia (%p): %s", reinterpret_cast<void*>(ped), what);
+            it->told = what, logf("eyes: another %s (%p): %s", rule::who->name, reinterpret_cast<void*>(ped), what);
     };
     if (!scan(ped, t.src.item, live)) {
         it->since = 0;
@@ -1262,14 +1264,15 @@ void follow(uintptr_t ped, double now)
 // Every Lucia but the played one, found in the game's list of people. Nothing is done unless a colour is on; then one
 // pass of plain memory reads every `every` seconds (4 a second in play, 20 a second in the pause menu, where the copy
 // should not show her own eyes for long and nothing else of ours runs).
+double follow_next = 0;  // (one person's)
 void follow_all(double now, double every)
 {
-    static double next = 0;
+    double& next = follow_next;
     if (!t.set || pool::g_fault || (now >= next - 1 && now < next))
         return;
     next = now + every;
     for (const uintptr_t p : live_peds())
-        if (p != t.eye.ped && is_lucia(p))
+        if (p != t.eye.ped && side_of(p) == g_side)
             follow(p, now);
 }
 void drop_refs()
@@ -1287,16 +1290,23 @@ void reset()  // her own eyes back, where the material is still the one we chang
     others_off();
     if (t.set && !pool::g_fault && ped_live(t.eye.ped)) {
         Eye now{};
-        if (scan(t.eye.ped, t.src.item, now) && same(t.eye, now) && tex::read(t.src.map).entry == t.stock && tex::read(t.key).entry == t.entry && independent(now) && abi_ok())
+        const char* why = !scan(t.eye.ped, t.src.item, now) ? "the eye piece is not on any more" : !same(t.eye, now) ? "the eyes were drawn anew" :
+                          tex::read(t.src.map).entry != t.stock ? "the game's texture is another" : tex::read(t.key).entry != t.entry ? "our texture is another" :
+                          !independent(now) ? "the material is shared" : !abi_ok() ? "the setter is not known" : nullptr;
+        int back = 0;
+        if (!why)
             for (const auto& m : now.m)
                 if (m.entry == t.entry && !pool::g_fault)
-                    assign(m, t.entry, t.stock);
+                    back += assign(m, t.entry, t.stock);
+        logf("eyes: #%06x comes off %p: %d of 3 materials given back%s%s", t.rgb, reinterpret_cast<void*>(t.eye.ped), back, why ? " - " : "", why ? why : "");
     }
     drop_refs();
 }
 void wish(int rgb)  // a new colour, or -1
 {
     // a colour is made when the bar has rested a moment: the ones passed through on the way are not worth a pool each
+    if (rgb != want)
+        logf("eyes: %s is wanted for %s", rgb < 0 ? "the person's own" : ("#" + [&] { char b[8]; snprintf(b, sizeof b, "%06x", rgb & 0xffffff); return std::string(b); }()).c_str(), rule::who->name);
     want = rgb, next_try = rgb >= 0 ? g_now + REST : 0, tries = 0, told = false;
 }
 void again(double in) { next_try = g_now + in, tries = 0; }  // she was dressed or loaded: look anew
@@ -1343,18 +1353,18 @@ bool begin(uintptr_t ped, const Item& worn, uint32_t epoch)
     const Source src = source_for(ped, worn, eye);
     if (!src.map)
         return refuse("the eye is not drawn yet, or its texture is not one of the ten known ones",
-                      tries > 6 ? "These eyes cannot be coloured." : "Waiting for her eyes to load...");
+                      tries > 6 ? "These eyes cannot be coloured." : rule::who->man ? "Waiting for his eyes to load..." : "Waiting for her eyes to load...");
     if (!independent(eye))
-        return refuse("her eye material is shared with somebody", "Her eyes are shared with somebody near. It is tried again.");
+        return refuse("her eye material is shared with somebody", rule::who->man ? "His eyes are shared with somebody near. It is tried again." : "Her eyes are shared with somebody near. It is tried again.");
     const auto stock = tex::read(src.map);
     if (!stock.ready() || !all(eye, stock.entry))
-        return refuse("the stock texture is not in", "Waiting for her eyes to load...");
+        return refuse("the stock texture is not in", rule::who->man ? "Waiting for his eyes to load..." : "Waiting for her eyes to load...");
     const uint64_t key = key_for(src, uint32_t(want));
     const bool mounted = pool::resolves(key);
     // Every colour takes a place in the game's table. The place of the colour before is given back first, the way the
     // game does it at a load, so the colours never run out and the table holds one of ours. Nothing of ours may be in
     // use then: her eyes are her own at this point, and the last picture is given a moment to leave.
-    if (!mounted && pool::g_mounts >= 1) {
+    if (!mounted && pool::g_mounts >= 1 && !iris_elsewhere()) {  // (the other one's colour is a place of ours too: it stays)
         static double since = 0;
         static std::string last;
         if (!since)
@@ -1432,6 +1442,7 @@ void step(uintptr_t ped, uint32_t epoch)
             return;
         }
         t.eye = live;
+        logf("eyes: drawn anew on %p, %s", reinterpret_cast<void*>(ped), all(live, t.entry) ? "with our colour" : "with the game's: ours goes on again");
         if (all(live, t.entry))
             return;
         t.set = false, t.start = g_now;
@@ -1461,7 +1472,8 @@ void step(uintptr_t ped, uint32_t epoch)
             return;
         }
         if (!told || tries)
-            logf("eyes: #%06x is on her (piece %08x)", t.rgb, t.src.item);
+            logf("eyes: #%06x is on %s (piece %08x, %p; shader's textures %08x %08x %08x > %08x %08x %08x)", t.rgb, rule::who->man ? "him" : "her", t.src.item, reinterpret_cast<void*>(ped),
+                 live.m[0].id, live.m[1].id, live.m[2].id, now.m[0].id, now.m[1].id, now.m[2].id);
         told = true, tries = 0;
         say("");
     } else if (g_now - t.start > 5) {
@@ -1486,4 +1498,71 @@ void tick(uintptr_t ped, const Item& worn, uint32_t epoch, bool hands_off)
     if (want >= 0 && worn.h && g_now >= next_try && g_now >= quiet)
         begin(ped, worn, epoch);
 }
+// ---- Jason's own eyes piece names a preset for each eye, the only piece of the game's 19830 that does. When a person's skin
+// is put together (game+0x27BEDF0) the presets are looked up by these two properties of what he wears, and such eyes are drawn
+// from the preset: the piece's own texture, the one coloured here, never shows. No preset is what everybody else has. So
+// while a colour is wanted for him the two properties count as empty, and his skin is put together anew after each change.
+namespace preset {
+constexpr uint32_t PIECE = 0x90355d25, PROPS[2] = {0xc5984846, 0x60a7ec66};
+uint32_t had[2]{};     // how many values each had: put back as they were
+bool hidden = false, owed = false;
+double next = 0, busy = 0;  // busy: the pass over the people goes on till then, though nothing of his is changed any more
+bool seh_count(uintptr_t at, uint32_t v)
+{
+    __try {
+        InterlockedExchange(reinterpret_cast<volatile LONG*>(at), static_cast<LONG>(v));
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+// The piece's record: its two properties emptied, or given back. How many changed; -1: not readable or not writable.
+int put(uintptr_t record, bool hide)
+{
+    uintptr_t props = 0;
+    uint16_t n = 0;
+    if (!record || !rd(record + 0x30, props) || !rd(record + 0x38, n) || !props)
+        return -1;
+    int changed = 0;
+    for (uint32_t i = 0; i < std::min<uint32_t>(n, 64); ++i) {
+        const uintptr_t pr = props + size_t(i) * 0x18;
+        uint32_t key = 0, count = 0;
+        if (!rd(pr, key) || !rd(pr + 0x0C, count))
+            return -1;
+        for (int k = 0; k < 2; ++k) {
+            if (key != PROPS[k] || (hide ? !count || count > 8 : count || !had[k]))
+                continue;
+            if (hide)
+                had[k] = count;
+            if (!seh_count(pr + 0x0C, hide ? 0 : had[k]))
+                return -1;
+            ++changed;
+        }
+    }
+    return changed;
+}
+int set(bool hide)
+{
+    if (!g_base || !pool::abi())
+        return -1;
+    cat::Lock lk(IRIS_AT(cat::RVA_LOCK));
+    cat::Cat c;
+    return lk.held && cat::read(c) ? put(cat::find(c, PIECE), hide) : -1;
+}
+void tick()  // Jason's side. The game may read its catalogue anew: looked at once a second while a colour is on.
+{
+    const bool hide = want >= 0;
+    if ((!hide && !hidden) || g_now < next)
+        return;
+    next = g_now + 1;
+    const int n = set(hide);
+    if (n < 0)
+        return;
+    hidden = hide;
+    if (n) {
+        owed = true, busy = g_now + 3;
+        logf("eyes: Jason's own eyes piece %s", hide ? "draws from its texture now, not from the game's preset" : "has the game's preset again");
+    }
+}
+}  // namespace preset
 }  // namespace iris

@@ -1,7 +1,7 @@
 // Stretch marks, cellulite and tan lines on whatever body Lucia has: the game's own skin layers, each at a strength of 0 to
 // 100 %, tans, flushes and freckles of the user's choice; and her skin colour, by whole-zone tints of ours (tone.hpp). The game puts such layers on by lists: every body piece brings the layers whose textures are to be loaded,
 // and when a person's skin is put together the wanted layers and their strengths are sorted by body zone. We add to both
-// lists, for Lucia only. The lists are ours (the game's are read, never written).
+// lists, for Lucia and Jason only. The lists are ours (the game's are read, never written).
 //
 // Read in build 1.0.2.1 for this file: a layer whose texture is not loaded gets a stand-in texture and would colour the whole
 // body, so each layer goes in only when its textures are there; and a zone has a few places per sort of layer, first come,
@@ -13,7 +13,6 @@
 namespace skin {
 enum What { STRETCH, CELLULITE, TAN, TONE, WARM, FLUSH, SPOTS, COLD, HUE, VEINS, AREOLA, MARKS, ARM_VEINS, BELLY_VEINS, LEG_VEINS, BLUE_VEINS, COUNT };  // TONE, WARM and HUE: -100..100, darker and redder above 0. COLD: the whole-zone tint's other number. HUE: the pigment's second number
 inline constexpr const char* NAMES[COUNT] = {"Stretch marks", "Cellulite", "Tan lines", "Lighter / darker skin", "Paler / redder skin", "Sunburn and flush", "Freckles and moles", "Cold / blue tint", "Pigment mix", "Chest veins", "Areolas", "Marks", "Arm veins", "Belly veins", "Leg veins", "Blue veins"};
-std::atomic<int> g_leg_kind{0}, g_chest_kind{0};  // which of the drawings of the legs' veins, and of the chest's
 constexpr bool two_way(int what) { return what == WARM || what == TONE; }
 struct Detail {
     uint32_t id;  // 0: from the tan's set, or a layer of ours
@@ -68,19 +67,86 @@ struct World {
     Texture loaded = nullptr;
 } g_world;
 
-std::atomic<int> g_amount[COUNT]{};  // 0..100, the colour's two -100..100
-std::atomic<int> g_body_variant{0};  // 0 as she is, 1 classic, 2 toned, 3 heavy: body skin normal variant, same tone
-std::atomic<int> g_tan{0};           // which of TAN_SETS was last asked for
 // What the user chose of the game's own, by sort (PICK_TAN...) and zone: a layer's number, 0 none.
 enum { PICK_TAN, PICK_FLUSH, PICK_SPOTS, PICK_AREOLA, PICK_MARK, PICKS };  // (saved by number: new ones go last)
 constexpr bool of_marks(int pick) { return pick >= PICK_SPOTS; }  // they come with a woman's freckles, the others with her tan
 constexpr What PICK_WHAT[PICKS] = {TAN, FLUSH, SPOTS, AREOLA, MARKS};
 constexpr const char* PICK_NAMES[PICKS] = {"Tan line", "Sunburn", "Freckles", "Areolas", "Marks"};
 constexpr const char* ZONE_NAMES[3] = {"face", "top", "legs and hips"};
-std::atomic<uint32_t> g_pick[PICKS][3]{};
-// ... and how much of the bar's strength each zone has, in hundredths: a woman's face may have her freckles at 30 and
-// her body at 100. The user's own choice of a layer has the whole bar.
-std::atomic<int> g_share[PICKS][3] = {{100, 100, 100}, {100, 100, 100}, {100, 100, 100}, {100, 100, 100}, {100, 100, 100}};
+constexpr int OWN = 16;
+struct Hers {  // a list as the game made it, before ours: for the log (id, strength, bit 31: a texture of it is not loaded)
+    uint32_t n = 0, ids[48], pct[48];
+    bool paired = false;
+};
+// All of it once for Lucia and once for Jason. The game's threads are told whose skin it is and go to that one; the menu and the tick
+// have the names below, which are those of the one the mod is about at the moment (g_side).
+struct Set {
+    std::atomic<int> amount[COUNT]{};           // 0..100, the colour's two -100..100
+    std::atomic<int> body_variant{0};           // 0 as she is, 1 classic, 2 toned, 3 heavy: body skin normal variant, same tone
+    std::atomic<int> tan{0};                    // which of TAN_SETS was last asked for
+    std::atomic<int> leg_kind{0}, chest_kind{0};  // which of the drawings of the legs' veins, and of the chest's
+    std::atomic<uint32_t> pick[PICKS][3]{};
+    // ... and how much of the bar's strength each zone has, in hundredths: a woman's face may have her freckles at 30 and
+    // her body at 100. The user's own choice of a layer has the whole bar.
+    std::atomic<int> share[PICKS][3] = {{100, 100, 100}, {100, 100, 100}, {100, 100, 100}, {100, 100, 100}, {100, 100, 100}};
+    std::atomic<uint64_t> body{0};              // the upper and lower body piece now
+    std::atomic<uint32_t> head{0};              // ... and the head
+    std::atomic<uint64_t> models[2]{};
+    std::atomic<uint32_t> on{0}, missing{0}, crowded{0}, unknown{0};  // a bit per DETAILS entry, as last put together
+    std::atomic<uint32_t> built{0}, gave{0}, theirs{0};
+    // The complexion of the person she looks like: flushes and tans of theirs the game has put on them, but not on Lucia with
+    // their pieces. id << 32 | zone << 8 | strength; 0 ends it.
+    std::atomic<uint64_t> own[OWN]{};
+    Hers hers;
+    std::atomic<uint32_t> hers_seen{0};
+    std::string note, said_hers;                // the tick's: for the menu, and what the log has already
+    std::array<uint32_t, 31> said{0xffffffffu};
+    double settle = 0;                          // a change waits till the slider rests
+    bool dirty = false, used = false;           // used: something of it was on since the start
+    uint32_t told = 0, told_hers = 0;
+} g_set[2];
+inline int side_of_set(const Set& s) { return static_cast<int>(&s - g_set); }
+template <class T>
+struct Plain {
+    using type = T;
+};
+template <class T>
+struct Plain<std::atomic<T>> {
+    using type = T;
+};
+template <class T, int N>
+struct Plain<T[N]> {
+    using type = const void*;  // (a list is no number)
+};
+template <auto M>
+struct Of {
+    using Value = typename Plain<std::remove_reference_t<decltype(g_set[0].*M)>>::type;
+    auto& operator*() const { return g_set[g_side].*M; }
+    auto& operator[](int i) const { return (**this)[i]; }
+    auto* begin() const { return std::begin(**this); }
+    auto* end() const { return std::end(**this); }
+    auto load() const { return (**this).load(); }
+    template <class T>
+    void store(T v) const { (**this).store(v); }
+    template <class T>
+    auto exchange(T v) const { return (**this).exchange(v); }
+    template <class T>
+    const Of& operator=(const T& v) const { return **this = v, *this; }
+    operator Value() const { return **this; }
+};
+inline constexpr Of<&Set::amount> g_amount;
+inline constexpr Of<&Set::body_variant> g_body_variant;
+inline constexpr Of<&Set::tan> g_tan;
+inline constexpr Of<&Set::leg_kind> g_leg_kind;
+inline constexpr Of<&Set::chest_kind> g_chest_kind;
+inline constexpr Of<&Set::pick> g_pick;
+inline constexpr Of<&Set::share> g_share;
+inline constexpr Of<&Set::own> g_own;
+inline constexpr Of<&Set::on> g_on;
+inline constexpr Of<&Set::missing> g_missing;
+inline constexpr Of<&Set::crowded> g_crowded;
+inline constexpr Of<&Set::theirs> g_theirs;
+inline constexpr Of<&Set::dirty> g_dirty;
 struct Choice {
     const uint32_t* ids;
     int n;
@@ -144,49 +210,41 @@ constexpr const char* mark_name(uint32_t id)
             return skin_tables::MARK_KINDS[m.kind];
     return "";
 }
-std::atomic<uint64_t> g_body{0};     // her upper and lower body piece now
-std::atomic<uint32_t> g_head{0};     // ... and her head
 #include "tone.hpp"
 // which of the parts whose veins are layers of ours, -1: none of them
-int vein_part(int what) { return what == VEINS ? (g_chest_kind.load(std::memory_order_relaxed) ? tone::CHEST_MORE - 1 + g_chest_kind.load(std::memory_order_relaxed) : 0) : what == ARM_VEINS ? 1 : what == BELLY_VEINS ? 2 : what == LEG_VEINS ? 3 + g_leg_kind.load(std::memory_order_relaxed) : -1; }
-uint32_t id_of(const Detail& d)
+int vein_part(int what, const Set& s = g_set[g_side]) { return what == VEINS ? (s.chest_kind.load(std::memory_order_relaxed) ? tone::CHEST_MORE - 1 + s.chest_kind.load(std::memory_order_relaxed) : 0) : what == ARM_VEINS ? 1 : what == BELLY_VEINS ? 2 : what == LEG_VEINS ? 3 + s.leg_kind.load(std::memory_order_relaxed) : -1; }
+uint32_t id_of(const Detail& d, const Set& s = g_set[g_side])
 {
     for (int k = 0; k < PICKS; ++k)
         if (d.what == PICK_WHAT[k])
-            return g_pick[k][d.zone].load(std::memory_order_relaxed);
-    return d.what == TONE ? tone::DARK_ID[d.zone] : d.what == WARM ? tone::RED_ID[d.zone] : vein_part(d.what) >= 0 ? tone::vein_id(vein_part(d.what)) : d.id;
+            return s.pick[k][d.zone].load(std::memory_order_relaxed);
+    return d.what == TONE ? tone::dark_id(d.zone, side_of_set(s)) : d.what == WARM ? tone::red_id(d.zone, side_of_set(s)) : vein_part(d.what, s) >= 0 ? tone::vein_id(vein_part(d.what, s)) : d.id;
 }
-int strength_of(const Detail& d)
+int strength_of(const Detail& d, const Set& s = g_set[g_side])
 {
     if (d.what == WARM)  // ours: the amounts are in the layer itself, and the whole-zone tint holds two
-        return g_amount[WARM].load(std::memory_order_relaxed) || g_amount[COLD].load(std::memory_order_relaxed) ? 100 : 0;
+        return s.amount[WARM].load(std::memory_order_relaxed) || s.amount[COLD].load(std::memory_order_relaxed) ? 100 : 0;
     if (d.what == TONE)
-        return g_amount[TONE].load(std::memory_order_relaxed) || g_amount[HUE].load(std::memory_order_relaxed) ? 100 : 0;
+        return s.amount[TONE].load(std::memory_order_relaxed) || s.amount[HUE].load(std::memory_order_relaxed) ? 100 : 0;
     if (d.what == COLD || d.what == HUE)
         return 0;
-    if (!id_of(d))
+    if (!id_of(d, s))
         return 0;
-    const int v = std::min(std::abs(g_amount[d.what].load(std::memory_order_relaxed)), 100);
+    const int v = std::min(std::abs(s.amount[d.what].load(std::memory_order_relaxed)), 100);
     for (int k = 0; k < PICKS; ++k)
         if (d.what == PICK_WHAT[k] && d.zone >= 0 && d.zone < 3)
-            return std::max(1, v * g_share[k][d.zone].load(std::memory_order_relaxed) / 100) * (v > 0);
+            return std::max(1, v * s.share[k][d.zone].load(std::memory_order_relaxed) / 100) * (v > 0);
     return v;
 }
-std::atomic<uint64_t> g_models[2]{};
-std::atomic<uint32_t> g_on{0}, g_missing{0}, g_crowded{0}, g_unknown{0};  // a bit per DETAILS entry, as last put together
-std::atomic<uint32_t> g_asked{0}, g_built{0}, g_faults{0}, g_full{0}, g_gave{0}, g_theirs{0};
-// The complexion of the person she looks like: flushes and tans of theirs the game has put on them, but not on Lucia with
-// their pieces. id << 32 | zone << 8 | strength; 0 ends it.
-constexpr int OWN = 16;
-std::atomic<uint64_t> g_own[OWN]{};
+std::atomic<uint32_t> g_asked{0}, g_faults{0}, g_full{0};
 struct Complexion {
     uint32_t id = 0;
     int zone = 0, pct = 0;
     int only = 0;  // 1: only if it tints (a tan, a flush), 2: only if it spots (freckles): they can be two women's
 };
-Complexion own_at(int i)
+Complexion own_at(int i, const Set& s = g_set[g_side])
 {
-    const uint64_t v = g_own[i].load(std::memory_order_relaxed);
+    const uint64_t v = s.own[i].load(std::memory_order_relaxed);
     return {static_cast<uint32_t>(v >> 32), static_cast<int>(v >> 8 & 0xff), static_cast<int>(v & 0xff), static_cast<int>(v >> 16 & 3)};
 }
 
@@ -277,20 +335,13 @@ struct Lists {
     uint32_t ids[260], pct[260];
     uint32_t n = 0;
 };
-// Her list as the game made it, before ours: for the log (id, strength, bit 31: a texture of it is not loaded).
-struct Hers {
-    uint32_t n = 0, ids[48], pct[48];
-    bool paired = false;
-};
-Hers g_hers;
-std::atomic<uint32_t> g_hers_seen{0};
 SRWLOCK g_hers_mx = SRWLOCK_INIT;
-bool put_in(const List* groups, const List* layers, const List* pcts, uintptr_t textures, Lists& out)
+bool put_in(const List* groups, const List* layers, const List* pcts, uintptr_t textures, Lists& out, Set& s = g_set[g_side])
 {
     int want[N] = {}, any = 0;
     uint32_t id[N] = {};
     for (int i = 0; i < N; ++i)
-        any += want[i] = strength_of(DETAILS[i]), id[i] = id_of(DETAILS[i]);
+        any += want[i] = strength_of(DETAILS[i], s), id[i] = id_of(DETAILS[i], s);
     out.n = layers && layers->data ? layers->count : 0;
     if (out.n > 240)
         return false;
@@ -303,21 +354,21 @@ bool put_in(const List* groups, const List* layers, const List* pcts, uintptr_t 
     if (!paired)
         std::fill_n(out.pct, out.n, 100u);
     if (TryAcquireSRWLockExclusive(&g_hers_mx)) {
-        Hers& h = g_hers;
+        Hers& h = s.hers;
         h.n = std::min(out.n, 48u), h.paired = paired;
         for (uint32_t i = 0; i < h.n; ++i) {
             Layer x;
             h.ids[i] = out.ids[i], h.pct[i] = std::min(out.pct[i], 1000u) | (textures && read_layer(out.ids[i], textures, x) && !x.loaded ? 0x80000000u : 0u);
         }
         ReleaseSRWLockExclusive(&g_hers_mx);
-        g_hers_seen.fetch_add(1);
+        s.hers_seen.fetch_add(1);
     }
-    const bool shifted = std::any_of(out.ids, out.ids + out.n, [](uint32_t h) { return in_place(h) != h; });
-    if (!any && !shifted && !g_own[0].load(std::memory_order_relaxed) && !g_pick[PICK_AREOLA][1].load(std::memory_order_relaxed))
+    const bool shifted = &s == g_set && std::any_of(out.ids, out.ids + out.n, [](uint32_t h) { return in_place(h) != h; });
+    if (!any && !shifted && !s.own[0].load(std::memory_order_relaxed) && !s.pick[PICK_AREOLA][1].load(std::memory_order_relaxed))
         return false;
     uint32_t theirs = 0;
     for (int i = 0; i < OWN; ++i) {
-        const auto c = own_at(i);
+        const auto c = own_at(i, s);
         if (!c.id)
             break;
         Layer x;
@@ -343,9 +394,9 @@ bool put_in(const List* groups, const List* layers, const List* pcts, uintptr_t 
         const bool twice = at != out.ids[i] && std::find(out.ids, out.ids + out.n, at) != out.ids + out.n;
         twice ? drop(i) : void(out.ids[i++] = at);
     }
-    if (const uint32_t mine = g_pick[PICK_AREOLA][1].load(std::memory_order_relaxed))
+    if (const uint32_t mine = s.pick[PICK_AREOLA][1].load(std::memory_order_relaxed))
         for (uint32_t i = 0; i < out.n;)
-            choice_at(PICK_AREOLA, 1, out.ids[i]) && (out.ids[i] != mine || !g_amount[AREOLA].load(std::memory_order_relaxed)) ? drop(i) : void(++i);
+            choice_at(PICK_AREOLA, 1, out.ids[i]) && (out.ids[i] != mine || !s.amount[AREOLA].load(std::memory_order_relaxed)) ? drop(i) : void(++i);
     const bool fewer = shifted || out.n != before;
     struct Seen {
         int zone = -1, places = 0;
@@ -406,8 +457,8 @@ bool put_in(const List* groups, const List* layers, const List* pcts, uintptr_t 
                 why = &missing;
             else if (x.uses[COLOUR]) {
                 int room = ROOM[COLOUR] - used[d.zone][COLOUR];
-                for (uint32_t s = 0; s < out.n; ++s)
-                    room += seen[s].zone == d.zone && seen[s].may_go;
+                for (uint32_t q = 0; q < out.n; ++q)
+                    room += seen[q].zone == d.zone && seen[q].may_go;
                 if (room < x.uses[COLOUR])
                     why = &crowded;
             }
@@ -430,8 +481,8 @@ bool put_in(const List* groups, const List* layers, const List* pcts, uintptr_t 
             for (int w; used[d.zone][COLOUR] + l[k - i].uses[COLOUR] > ROOM[COLOUR] && l[k - i].uses[COLOUR] && (w = may_go(d.zone)) >= 0;) {
                 used[d.zone][COLOUR] -= seen[w].places, ++gave;
                 drop(static_cast<uint32_t>(w));
-                for (uint32_t s = static_cast<uint32_t>(w); s < out.n; ++s)
-                    seen[s] = seen[s + 1];
+                for (uint32_t q = static_cast<uint32_t>(w); q < out.n; ++q)
+                    seen[q] = seen[q + 1];
             }
             count(l[k - i]);
             added[front] = id[k], strength[front++] = static_cast<uint32_t>(want[k]);
@@ -442,8 +493,8 @@ bool put_in(const List* groups, const List* layers, const List* pcts, uintptr_t 
         memcpy(out.ids, added, front * 4), memcpy(out.pct, strength, front * 4);
         out.n += front;
     }
-    g_on.store(on), g_missing.store(missing), g_crowded.store(crowded), g_unknown.store(unknown), g_gave.store(gave), g_theirs.store(theirs);
-    g_built.fetch_add(1);
+    s.on.store(on), s.missing.store(missing), s.crowded.store(crowded), s.unknown.store(unknown), s.gave.store(gave), s.theirs.store(theirs);
+    s.built.fetch_add(1);
     return on != 0 || theirs != 0 || fewer;
 }
 
@@ -513,10 +564,16 @@ void remember(uint64_t model, const List& groups, const List& gpct, const List& 
 // r8: the layers of the piece in edx; 6th argument: the list their textures go to
 void ask_inner(HookRegs* r)
 {
-    const uint64_t body = g_body.load(std::memory_order_relaxed);
     const uint32_t piece = static_cast<uint32_t>(r->rdx);
     // a bit per zone. The head's tan is asked for with the upper body as well: that one is sure to be asked for.
-    const unsigned zones = !piece ? 0 : piece == static_cast<uint32_t>(body >> 32) ? 1u | 2u : piece == static_cast<uint32_t>(body) ? 4u : piece == g_head.load(std::memory_order_relaxed) ? 1u : 0u;
+    const auto zones_of = [&](const Set& s) {
+        const uint64_t body = s.body.load(std::memory_order_relaxed);
+        return !piece ? 0u : piece == static_cast<uint32_t>(body >> 32) ? 1u | 2u : piece == static_cast<uint32_t>(body) ? 4u : piece == s.head.load(std::memory_order_relaxed) ? 1u : 0u;
+    };
+    unsigned zones = zones_of(g_set[0]);  // whose piece it is: no man's is a woman's
+    const Set& set = zones ? g_set[0] : g_set[1];
+    if (!zones)
+        zones = zones_of(set);
     if (!zones || !g_shelf)
         return;
     Slice in;
@@ -535,10 +592,10 @@ void ask_inner(HookRegs* r)
         return;
     uint32_t n = in.count;
     for (const auto& d : DETAILS)
-        if (const uint32_t id = id_of(d); d.what != TONE && d.what != WARM && (vein_part(d.what) < 0 || g_world.layer(id)) && n < 150 && (zones >> d.zone & 1) && strength_of(d) > 0 && std::find(out.ids, out.ids + n, id) == out.ids + n)
+        if (const uint32_t id = id_of(d, set); d.what != TONE && d.what != WARM && (vein_part(d.what, set) < 0 || g_world.layer(id)) && n < 150 && (zones >> d.zone & 1) && strength_of(d, set) > 0 && std::find(out.ids, out.ids + n, id) == out.ids + n)
             out.ids[n++] = id;
     for (int i = 0; i < OWN && n < 160; ++i) {
-        const auto c = own_at(i);
+        const auto c = own_at(i, set);
         if (!c.id)
             break;
         if (c.zone < 3 && (zones >> c.zone & 1) && std::find(out.ids, out.ids + n, c.id) == out.ids + n)
@@ -559,7 +616,12 @@ void sort_inner(HookRegs* r)
     if (!g_shelf || !rd(args + 0x30, model) || !model)
         return;
     List groups, gpct, layers, pcts;
-    if (model != g_models[0].load(std::memory_order_relaxed) && model != g_models[1].load(std::memory_order_relaxed)) {
+    Set* set = nullptr;
+    for (auto& x : g_set)
+        for (const auto& m : x.models)
+            if (m.load(std::memory_order_relaxed) == model)
+                set = &x;
+    if (!set) {
         if ((!r->rcx || rd(r->rcx, groups)) && (!r->rdx || rd(r->rdx, gpct)) && (!r->r8 || rd(r->r8, layers)) && (!r->r9 || rd(r->r9, pcts)))
             remember(model, groups, gpct, layers, pcts);
         return;
@@ -567,7 +629,7 @@ void sort_inner(HookRegs* r)
     if (!rd(args + 0x28, textures) || (r->rcx && !rd(r->rcx, groups)) || (r->r8 && !rd(r->r8, layers)) || (r->r9 && !rd(r->r9, pcts)))
         return;
     auto& out = g_shelf->sorted[g_shelf_b.fetch_add(1) % 64];
-    if (!put_in(&groups, &layers, &pcts, textures, out.l))
+    if (!put_in(&groups, &layers, &pcts, textures, out.l, *set))
         return;
     out.ids = {260, out.l.n, out.l.ids}, out.pct = {260, out.l.n, out.l.pct};
     r->r8 = reinterpret_cast<uint64_t>(&out.ids), r->r9 = reinterpret_cast<uint64_t>(&out.pct);
@@ -599,16 +661,18 @@ bool game_loaded(uint64_t name, uintptr_t list)
 
 // ---- On the tick
 enum class State { Off, On, Failed } g_state = State::Off;
-std::string g_note, g_failed;  // for the menu
-double g_settle = 0;    // a change waits till the slider rests
-bool g_dirty = false;
-uint32_t g_told = 0, g_told_hers = 0;
+std::string g_failed;  // for the menu
 bool any()
 {
     return g_body_variant.load() != 0 || std::any_of(std::begin(g_amount), std::end(g_amount), [](const auto& a) { return a.load() != 0; });
 }
 const char* body_name(int n) { return body_variants::NAMES[std::clamp(n, 0, 3)]; }
-void changed(double after = 0.6) { g_dirty = true, g_settle = g_now + after, g_note.clear(); }
+const std::string& note() { return g_set[g_side].note; }  // for the menu
+void changed(double after = 0.6)
+{
+    auto& s = g_set[g_side];
+    s.dirty = true, s.settle = g_now + after, s.note.clear();
+}
 void set(int what, int v)
 {
     v = std::clamp(v, two_way(what) ? -100 : 0, 100);
@@ -638,8 +702,8 @@ void kind_to(std::atomic<int>& at, int n, int of)  // round and round
     if (at.exchange(n) != n)
         changed();
 }
-void leg_kind(int n) { kind_to(g_leg_kind, n, tone::LEG_KINDS); }
-void chest_kind(int n) { kind_to(g_chest_kind, n, tone::CHEST_KINDS); }
+void leg_kind(int n) { kind_to(*g_leg_kind, n, tone::LEG_KINDS); }
+void chest_kind(int n) { kind_to(*g_chest_kind, n, tone::CHEST_KINDS); }
 void share(int k, int zone, int pct)  // that zone's part of the bar's strength
 {
     if (k < 0 || k >= PICKS || zone < 0 || zone > 2)
@@ -669,7 +733,7 @@ void tan_shape(int n)  // a set that belongs together; round and round
     for (int z = 0; z < 3; ++z)
         pick(PICK_TAN, z, TAN_SETS[n][z]), share(PICK_TAN, z, 100);
 }
-void body(uint32_t head, uint32_t upper, uint32_t lower) { g_head.store(head), g_body.store(uint64_t(upper) << 32 | lower); }
+void body(uint32_t head, uint32_t upper, uint32_t lower) { g_set[g_side].head.store(head), g_set[g_side].body.store(uint64_t(upper) << 32 | lower); }
 // The complexion of a model as the game last put it together: flushes and tans only, never a mark, a drawing or a texture.
 // False: not seen since the game was started.
 bool complexion_of(uint64_t model, std::vector<Complexion>& out, std::string* all = nullptr)
@@ -703,7 +767,7 @@ void wear(const std::vector<Complexion>& v)  // the person's own, from here on
         other |= g_own[i].exchange(x) != x;
     }
     if (other)
-        g_dirty = true, g_settle = g_now + 0.3;
+        g_set[g_side].dirty = true, g_set[g_side].settle = g_now + 0.3;
 }
 void start()
 {
@@ -715,10 +779,12 @@ void start()
         }
     g_world = {&game_layer, &game_group, &game_loaded};
     for (int i = 0; i < 2; ++i) {
-        uint64_t m = 0;
+        uint64_t hers = 0, his = 0;
         if (g_lucia[i])
-            rd(g_lucia[i] + 0x60, m);
-        g_models[i].store(m);
+            rd(g_lucia[i] + 0x60, hers);
+        if (g_jason[i])
+            rd(g_jason[i] + 0x60, his);
+        g_set[0].models[i].store(hers), g_set[1].models[i].store(his);
     }
     if (!g_shelf)  // never given back: a game thread may still read it after this DLL is gone
         g_shelf = static_cast<Shelf*>(VirtualAlloc(nullptr, sizeof(Shelf), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
@@ -751,23 +817,26 @@ void start()
 // True once when she has to be dressed anew for a change to show.
 bool tick()
 {
+    auto& s0 = g_set[g_side];
+    auto& T = tone::here();
+    s0.used |= any() || s0.own[0].load();
     if (g_state == State::Off)
         start();
     if (g_state != State::On) {
-        g_note = any() ? g_failed : "";
-        return g_dirty = false;
+        s0.note = any() ? g_failed : "";
+        return s0.dirty = false;
     }
     if (const float t = tone::melanin_of(g_amount[TONE].load()), b = tone::blood_of(g_amount[WARM].load()), c = tone::cold_of(g_amount[COLD].load()), h = tone::second_of(t, g_amount[HUE].load());
-        t != tone::g_melanin.load() || b != tone::g_blood.load() || c != tone::g_cold.load() || h != tone::g_blend.load())
+        t != T.melanin.load() || b != T.blood.load() || c != T.cold.load() || h != T.blend.load())
         tone::values(t, b, c, h);
-    if (const int blue = g_amount[BLUE_VEINS].load(); blue != tone::g_blue.load())
+    if (const int blue = g_amount[BLUE_VEINS].load(); blue != T.blue.load())
         tone::blue_all(blue);
     if ((g_amount[TONE].load() || g_amount[WARM].load() || g_amount[COLD].load() || g_amount[HUE].load() || g_amount[VEINS].load() || g_amount[ARM_VEINS].load() || g_amount[BELLY_VEINS].load() || g_amount[LEG_VEINS].load()) && tone::keep())  // just made known: her skin is put together anew
-        g_dirty = true, g_settle = std::max(g_settle, g_now + 0.1);
-    const uint32_t built = g_built.load();
-    if ((any() || g_own[0].load()) && built != g_told) {
-        g_told = built;
-        const uint32_t on = g_on.load(), missing = g_missing.load(), crowded = g_crowded.load(), unknown = g_unknown.load();
+        s0.dirty = true, s0.settle = std::max(s0.settle, g_now + 0.1);
+    const uint32_t built = s0.built.load();
+    if ((any() || g_own[0].load()) && built != s0.told) {
+        s0.told = built;
+        const uint32_t on = g_on.load(), missing = g_missing.load(), crowded = g_crowded.load(), unknown = s0.unknown.load();
         std::string s;
         const auto names = [&](uint32_t bits) {
             std::string n;
@@ -780,17 +849,17 @@ bool tick()
             return n;
         };
         if (unknown)
-            s = names(unknown) + (tone::g_failed.empty() ? ": not ready yet." : ": " + tone::g_failed);
+            s = names(unknown) + (T.failed.empty() ? ": not ready yet." : ": " + T.failed);
         else if (crowded)
             s = names(crowded) + ": no room left on her skin with the others on.";
         else if (missing)
             s = names(missing) + ": waiting for the textures.";
-        else if (g_gave.load())
+        else if (s0.gave.load())
             s = "The person's own redness gives way: only 3 colours fit.";
-        g_note = s;
-        static std::array<uint32_t, 31> before{0xffffffffu};
+        s0.note = s;
+        auto& before = s0.said;
         std::array<uint32_t, 31> now{on, missing, crowded, unknown, static_cast<uint32_t>(g_amount[TONE].load()), static_cast<uint32_t>(g_amount[WARM].load()), static_cast<uint32_t>(g_amount[TAN].load()),
-                                     static_cast<uint32_t>(g_amount[FLUSH].load()), static_cast<uint32_t>(g_amount[SPOTS].load()), g_theirs.load(), g_gave.load()};
+                                     static_cast<uint32_t>(g_amount[FLUSH].load()), static_cast<uint32_t>(g_amount[SPOTS].load()), g_theirs.load(), s0.gave.load()};
         now[30] = static_cast<uint32_t>(g_chest_kind.load() << 16 | g_amount[BLUE_VEINS].load() << 8 | g_leg_kind.load());
         now[29] = static_cast<uint32_t>(g_amount[ARM_VEINS].load() << 16 | g_amount[BELLY_VEINS].load() << 8 | g_amount[LEG_VEINS].load());
         now[28] = static_cast<uint32_t>(g_amount[AREOLA].load()), now[27] = static_cast<uint32_t>(g_amount[MARKS].load()), now[26] = static_cast<uint32_t>(g_amount[VEINS].load()) << 24 | static_cast<uint32_t>(g_amount[COLD].load()) << 16 | static_cast<uint32_t>(g_amount[HUE].load() + 100);
@@ -799,17 +868,17 @@ bool tick()
                 now[11 + k * 3 + z] = g_pick[k][z].load();
         if (now != before) {
             before = now;
-            logf("skin: areolas %d (%08x), marks %d (%08x %08x %08x), veins %d of kind %d (arms %d, belly %d, legs %d of kind %d, blue %d), cold %d, pigment mix %d, darker %+d, redness %+d, tan %d (%08x %08x %08x), flush %d (%08x %08x %08x), freckles %d (%08x %08x %08x), %u of the person's own put in, %u gave way: on %05x, textures missing %05x, no room %05x, unknown %05x (asked %u, built %u, lists full %u, faults %u)",
+            logf("%s: areolas %d (%08x), marks %d (%08x %08x %08x), veins %d of kind %d (arms %d, belly %d, legs %d of kind %d, blue %d), cold %d, pigment mix %d, darker %+d, redness %+d, tan %d (%08x %08x %08x), flush %d (%08x %08x %08x), freckles %d (%08x %08x %08x), %u of the person's own put in, %u gave way: on %05x, textures missing %05x, no room %05x, unknown %05x (asked %u, built %u, lists full %u, faults %u)", g_side ? "skin of Jason" : "skin",
                  g_amount[AREOLA].load(), now[21], g_amount[MARKS].load(), now[23], now[24], now[25], g_amount[VEINS].load(), g_chest_kind.load() + 1, g_amount[ARM_VEINS].load(), g_amount[BELLY_VEINS].load(), g_amount[LEG_VEINS].load(), g_leg_kind.load() + 1, g_amount[BLUE_VEINS].load(), g_amount[COLD].load(), g_amount[HUE].load(), g_amount[TONE].load(), g_amount[WARM].load(), g_amount[TAN].load(), now[11], now[12], now[13], g_amount[FLUSH].load(), now[14], now[15], now[16], g_amount[SPOTS].load(), now[17], now[18], now[19],
                  now[9], now[10], on, missing, crowded, unknown, g_asked.load(), built, g_full.load(), g_faults.load());
         }
     }
-    if (const uint32_t seen = g_hers_seen.load(); seen != g_told_hers) {  // what the game itself had on her list: says why a person's own complexion does or does not show
-        g_told_hers = seen;
+    if (const uint32_t seen = s0.hers_seen.load(); seen != s0.told_hers) {  // what the game itself had on her list: says why a person's own complexion does or does not show
+        s0.told_hers = seen;
         static Hers h;
-        static std::string before;
+        std::string& before = s0.said_hers;
         AcquireSRWLockShared(&g_hers_mx);
-        h = g_hers;
+        h = s0.hers;
         ReleaseSRWLockShared(&g_hers_mx);
         std::string all;
         char b[48];
@@ -823,10 +892,10 @@ bool tick()
             snprintf(b, sizeof b, " %08x:%u/z%d/g%d%s", h.ids[i], h.pct[i] & 0x7fffffffu, ok ? l.zone : -1, g, h.pct[i] >> 31 ? "/NOT LOADED" : ""), all += b;
         }
         if (h.n && all != before)
-            before = all, logf("skin: the game's own list for her (%s):%s", h.paired ? "with strengths" : "no strengths, all at 100", all.c_str());
+            before = all, logf("skin: the game's own list for %s (%s):%s", g_side ? "him" : "her", h.paired ? "with strengths" : "no strengths, all at 100", all.c_str());
     }
-    if (g_dirty && g_now >= g_settle) {
-        g_dirty = false;
+    if (s0.dirty && g_now >= s0.settle) {
+        s0.dirty = false;
         return true;
     }
     return false;
