@@ -382,9 +382,9 @@ void mouse_checks(const std::filesystem::path& out)
 }
 void tab_checks(const std::filesystem::path& out)
 {
-    OK(std::size(people::SLIDERS) == 36);
+    OK(std::size(people::SLIDERS) == 42);
     std::set<uint32_t> ids;
-    for (const auto& s : people::SLIDERS) { OK(ids.insert(s.up).second && (!s.down || ids.insert(s.down).second) && s.tab >= 0 && s.tab < 6); if (s.down) OK(rule::in(GAME_OWNED, s.up) == rule::in(GAME_OWNED, s.down)); }
+    for (const auto& s : people::SLIDERS) { OK(ids.insert(s.up).second && (!s.down || ids.insert(s.down).second) && s.tab >= 0 && s.tab < TABS); if (s.down) OK(rule::in(GAME_OWNED, s.up) == rule::in(GAME_OWNED, s.down)); }
     for (const uint32_t h : GAME_OWNED) OK(ids.count(h));
     on_key(nullptr, VK_F9, 1, 0), menu_tick();
     to(A_BODY), keys({VK_RETURN});
@@ -406,12 +406,21 @@ void tab_checks(const std::filesystem::path& out)
     to(A_TAB_CLEAR), keys({VK_RETURN}); OK(g_sliders.size() == other && other > 0 && !g_shape.count(0x6d8264ca));
     g_sliders.clear(), set_shape(), save_active();
     // the bounce: a tab of its own, kept with the rest
-    push_mouse(In::Down, (at::X + 8 + at::TAB_W * 6.5f) * s / g_view_w, (at::ROWS + 10) * s / g_view_h), push_mouse(In::Up, 0, 0), menu_tick(); OK(g_menu.tab == 6 && g_menu.rows[1].act == A_BOUNCE);
+    push_mouse(In::Down, (at::X + 8 + at::TAB_W * (BOUNCE_TAB + 0.5f)) * s / g_view_w, (at::ROWS + 10) * s / g_view_h), push_mouse(In::Up, 0, 0), menu_tick(); OK(g_menu.tab == BOUNCE_TAB && g_menu.rows[1].act == A_BOUNCE);
     keys({VK_DOWN, VK_RIGHT, VK_RIGHT}); OK(jiggle::g_amount[jiggle::BREAST] == 10 && jiggle::any() && g_menu.rows[1].reset && slurp(g_dir / "people/active.txt").find("jiggle 0 10") != std::string::npos);
     keys({VK_DOWN, VK_DOWN, VK_LEFT}); OK(jiggle::g_amount[jiggle::SOFT] == 45 && g_menu.rows[3].reset);
     picture((out / "menu_bounce.txt").string().c_str());
     to(A_BOUNCE_CLEAR), keys({VK_RETURN}); OK(!jiggle::any() && jiggle::g_amount[jiggle::SOFT] == 50 && bounce_plain());
     jiggle::set(0, 500); OK(jiggle::g_amount[0] == 200); jiggle::set(0, 0), jiggle::set(9, 5);
+    // the hat: its fit and hood DOFs on a tab of their own, kept and reset like the body sliders
+    push_mouse(In::Down, (at::X + 8 + at::TAB_W * (HAT_TAB + 0.5f)) * s / g_view_w, (at::ROWS + 10) * s / g_view_h), push_mouse(In::Up, 0, 0), menu_tick();
+    OK(g_menu.tab == HAT_TAB && g_menu.rows[0].act == A_TAB && g_menu.rows[1].head);
+    to(A_SLIDE); OK(g_menu.rows[g_menu.cur].text == "Hat shift" && g_menu.rows[g_menu.cur].value == "0");
+    keys({VK_RIGHT}); OK(g_sliders.count(0x04884f06) && g_shape.count(0x04884f06) && slurp(g_dir / "people/active.txt").find("slider 04884f06") != std::string::npos);
+    keys({VK_DOWN}); OK(g_menu.rows[g_menu.cur].text == "Hat depth");
+    keys({VK_LEFT}); OK(g_sliders.count(0x0d48d712) && std::fabs(g_shape[0x0d48d712] + 0.05f) < 0.01f);
+    to(A_TAB_CLEAR), keys({VK_RETURN}); OK(!g_sliders.count(0x04884f06) && !g_sliders.count(0x0d48d712) && !g_shape.count(0x04884f06) && !g_shape.count(0x0d48d712));
+    g_sliders.clear(), set_shape(), save_active();
     // next to the menu: turning her and coming closer, nothing in the menu moves
     const int cur = g_menu.cur;
     push_mouse(In::Down, 0.8f, 0.2f), push_mouse(In::Move, 0.9f, 0.2f), push_mouse(In::Up, 0, 0), push_mouse(In::Wheel, 0, 0, 1), menu_tick();

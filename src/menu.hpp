@@ -92,10 +92,10 @@ void rgb_hsv(int rgb, float* o)
     const float h = (mx == r ? std::fmod((g - b) / d, 6.f) : mx == g ? (b - r) / d + 2 : (r - g) / d + 4) / 6;
     o[0] = h < 0 ? h + 1 : h;
 }
-// The Sliders page: the body's tabs, and one more for the bounce.
-constexpr int BODY_TABS = static_cast<int>(std::size(people::TABS)), BOUNCE_TAB = BODY_TABS, SKIN_TAB = BODY_TABS + 1, TABS = BODY_TABS + 2;
+// The Sliders page: the body's tabs, then the hat fit, the bounce and the skin.
+constexpr int BODY_TABS = static_cast<int>(std::size(people::TABS)), HAT_TAB = BODY_TABS, BOUNCE_TAB = BODY_TABS + 1, SKIN_TAB = BODY_TABS + 2, TABS = BODY_TABS + 3;
 int tabs() { return TABS; }  // Jason has "Hair" where Lucia has "Bounce"
-const char* tab_name(int k) { return g_side && k == BOUNCE_TAB ? "Hair" : k < BODY_TABS ? people::TABS[k] : k == BOUNCE_TAB ? "Bounce" : "Skin"; }
+const char* tab_name(int k) { return k < BODY_TABS ? people::TABS[k] : k == HAT_TAB ? "Hat" : k == SKIN_TAB ? "Skin" : g_side ? "Hair" : "Bounce"; }
 
 // ---- Keys: from the window's thread to the tick
 enum class In { Key, Move, Down, Up, Wheel, MDown };
@@ -388,7 +388,8 @@ void VISE_CALL on_hud(void*, const vise_draw_api_v1* d)
                 if (now)
                     rect(tx + 2 * s, y, tw, th, ORANGE);
                 frame(tx + 2 * s, y, tw, th, now ? (on ? LIME : ORANGE) : GREY, (now && on ? 3 : 2) * s);  // lime round it: the keys are on the tabs
-                say(tx + tab_w * s / 2, y + 7 * s, upper(p.side && k == BOUNCE_TAB ? "Hair" : k < BODY_TABS ? people::TABS[k] : k == BOUNCE_TAB ? "Bounce" : "Skin"), 14, now ? BG : WHITE, MID, now);
+                const char* tn = k < BODY_TABS ? people::TABS[k] : k == HAT_TAB ? "Hat" : k == SKIN_TAB ? "Skin" : p.side ? "Hair" : "Bounce";
+                say(tx + tab_w * s / 2, y + 7 * s, upper(tn), 14, now ? BG : WHITE, MID, now);
             }
             continue;
         }
@@ -780,7 +781,9 @@ void menu_rows()
             add("She has none", A_NONE);
     } else if (m.page == Page::Sliders) {
         add("", A_TAB, "", true, m.tab);
-        if (m.tab < BODY_TABS) {
+        if (m.tab < BODY_TABS || m.tab == HAT_TAB) {
+            if (m.tab == HAT_TAB)
+                head("Hat and hood fit");
             for (int i = 0; i < static_cast<int>(std::size(people::SLIDERS)); ++i)
                 if (const auto& s = people::SLIDERS[i]; s.tab == m.tab && !(g_side && people::hers_only(s))) {
                     const float v = slider_at(s);
@@ -1439,7 +1442,7 @@ view::Shot shot_now()
     if (m.page == Page::Eyes)
         return {0.57f, 0.5f};
     if (m.page == Page::Sliders) {
-        constexpr view::Shot SHOTS[TABS] = {{0.32f, 1.05f}, {0.12f, 1.05f}, {-0.05f, 1.05f}, {-0.45f, 1.35f}, {0.25f, 1.25f}, {0.3f, 1.2f, true}, {0.05f, 1.5f}, {0.05f, 1.5f}};
+        constexpr view::Shot SHOTS[TABS] = {{0.32f, 1.05f}, {0.12f, 1.05f}, {-0.05f, 1.05f}, {-0.45f, 1.35f}, {0.25f, 1.25f}, {0.3f, 1.2f, true}, {0.05f, 1.5f}, {0.05f, 1.5f}, {0.05f, 1.5f}};
         return SHOTS[std::clamp(m.tab, 0, TABS - 1)];
     }
     return {-0.13f, 2.1f};
@@ -1661,7 +1664,7 @@ void menu_tick()
         case Page::People: p.title = "Saved women", p.sub = clipped("On Lucia: " + on_lucia()); break;
         case Page::Find: p.title = "Search", p.sub = "Enter or click: fetches her and saves her"; break;
         case Page::Person: p.title = who ? clipped(who->name, 30) : "", p.sub = who && live(*who) ? "On Lucia: a switch works at once" : "Switch on what to bring, then \"Put on Lucia\""; break;
-        case Page::Sliders: p.title = m.tab == SKIN_TAB ? "Body: skin" : "Body", p.sub = clipped(m.tab == SKIN_TAB ? "Freckles: " + (g_marks_of.empty() ? "nobody's" : name_of(g_marks_of)) + "   Tan: " + (g_tints_of.empty() ? "nobody's" : name_of(g_tints_of)) : "Proportions: " + name_of(g_shape_of)); break;
+        case Page::Sliders: p.title = m.tab == SKIN_TAB ? "Body: skin" : m.tab == HAT_TAB ? "Hat" : "Body", p.sub = clipped(m.tab == SKIN_TAB ? "Freckles: " + (g_marks_of.empty() ? "nobody's" : name_of(g_marks_of)) + "   Tan: " + (g_tints_of.empty() ? "nobody's" : name_of(g_tints_of)) : m.tab == HAT_TAB ? "Hat and hood fit" : "Proportions: " + name_of(g_shape_of)); break;
         case Page::Eyes: p.title = "Eye colour", p.sub = iris::want < 0 ? "The person's own" : "Your colour is on"; break;
         case Page::Skin: break;
         case Page::Characters: p.title = "Characters", p.sub = "Lucia as she is, whole, under a name"; break;
@@ -1678,6 +1681,8 @@ void menu_tick()
             p.say = help;
         else if (p.say.empty() && m.page == Page::Eyes)
             p.say = iris::note;
+        else if (p.say.empty() && m.page == Page::Sliders && m.tab == HAT_TAB)
+            p.say = "Hat fit: on the hat or hood she wears. Del: back to the person's.";
         else if (p.say.empty() && m.page == Page::Sliders && m.tab == SKIN_TAB)
             p.say = skin::note();
         else if (p.say.empty() && m.page == Page::Sliders && m.tab == BOUNCE_TAB && g_side)

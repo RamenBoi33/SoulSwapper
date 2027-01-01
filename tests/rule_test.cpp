@@ -281,6 +281,7 @@ int main(int c, char** a)
         p.marks = false, p.layers = true; f1 = people::fit(p, k);
         OK(has(f1.donor.core, 0xbadc0de1) && !has(f1.donor.core, 0xbadc0de2) && !has(f1.donor.core, 0xbadc0de3) && !has(f1.donor.core, 0xbadc0de4) && !has(f1.donor.core, 0xbadc0de5));
         std::map<uint32_t, float> own; people::slide(own, people::SLIDERS[0], -0.3f); OK(own[0x377b0101] == 0 && std::fabs(own[0x48f90678] - 0.3f) < 1e-5f && std::fabs(people::slider_of(own, people::SLIDERS[0]) + 0.3f) < 1e-5f);
+        people::slide(own, people::SLIDERS[36], -0.3f); OK(own[0x04884f06] == 0 && std::fabs(own[0x118c6212] - 0.3f) < 1e-5f && std::fabs(people::slider_of(own, people::SLIDERS[36]) + 0.3f) < 1e-5f);
         people::slide(own, people::SLIDERS[0], 5.f); OK(own[0x377b0101] == 1 && own[0x48f90678] == 0);
         OK(people::clean_name("  a\nb\x80 c  ") == "ab c");
     }

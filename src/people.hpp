@@ -270,7 +270,13 @@ inline constexpr Slider SLIDERS[] = {
     {0x37657a6b, 0, "Upper arm muscle", 4},           {0xc0fd5915, 0, "Biceps", 4},                    {0xa981e727, 0, "Triceps", 4},
     {0x7e5f130b, 0x49c5ac98, "Forearm fat", 4},       {0x33c4e1ea, 0, "Forearm muscle", 4},
     {0x722b3991, 0xe79422cf, "Back fat", 5},          {0x083e8443, 0, "Back muscle", 5},               {0x334633c1, 0xefc4dbff, "Neck fat", 5},
-    {0x97d111cf, 0, "Neck muscle", 5}};
+    {0x97d111cf, 0, "Neck muscle", 5},
+    // Hat and hood accessory-shaping DOFs (tab 6 in the menu): the eight controls the game sets on
+    // Hat_Headwear_Accessory_Shapes_{Female,Male}; 0d48d712, 1dc7167c and ece7877b also shape the hoodie hood.
+    // The two pairs move or tilt the hat in opposite directions; the others are single controls.
+    {0x04884f06, 0x118c6212, "Hat shift", 6},        {0x0d48d712, 0, "Hat depth", 6},
+    {0x1dc7167c, 0, "Hat size", 6},                  {0x7d7528f1, 0xbcf29bc5, "Hat tilt", 6},
+    {0xc3e1603c, 0, "Hat turn", 6},                  {0xece7877b, 0, "Hat lean", 6}};
 inline bool hers_only(const Slider& s) { return (s.tab == 0 && s.up != 0xa064c82b && !s.game()) || s.up == 0x6c83d62b; }  // the breasts, and a control of the hips that Jason's body does not have
 inline float slider_of(const std::map<uint32_t, float>& shape, const Slider& s)
 {
