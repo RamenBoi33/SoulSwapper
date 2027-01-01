@@ -43,6 +43,8 @@ struct Kinds {
     std::unordered_map<uint32_t, uint8_t> live;  // pieces no table has, by their place on a body (read in the game)
     std::unordered_set<uint32_t> eyes;           // eye/face looks (place EA24B45E), read in the game: Leonida Outfitters' eye colours
     std::unordered_set<uint32_t> clothes;        // wearables the tables do not have (Leonida Outfitters' and new game pieces), read in the game
+    std::unordered_set<uint32_t> eyewear;        // Eyewear (category D49A5421), read in the game
+    std::unordered_set<uint32_t> headwear;       // hats and helmets, read in the game
     int of(uint32_t h) const
     {
         const auto* e = std::end(tables::LOOK);
@@ -73,6 +75,11 @@ inline const std::unordered_set<uint32_t>& look_places()
     return all;
 }
 inline bool look_place(uint32_t place) { return look_places().count(place) > 0; }
+inline bool headwear_place(uint32_t place)
+{
+    return place == 0x9925c067 || place == 0x1d79b81c || place == 0xf9c3eb12 || place == 0x119f1244 || place == 0xfc12c26e ||
+           place == 0x6aa98185;
+}
 inline int place_kind(uint32_t place)
 {
     const auto* e = std::end(tables::PLACES);

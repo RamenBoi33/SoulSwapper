@@ -277,8 +277,10 @@ struct Ped {
     std::unordered_set<uint32_t> returned;     // given back to the game
     ULONGLONG dressed = 0;                     // when the game last dressed her (the wall clock: the tick's stands still in a pause)
     bool told = false;                         // the log has her proportions in the pause menu
+    bool gl_hat = false;                       // a hat or helmet is worn: eyewear is asked down over the eyes
 };
 std::vector<Ped> g_peds;
+#include "glasses.hpp"
 
 SRWLOCK g_mx = SRWLOCK_INIT;          // everything above: the tick holds it, the hook asks for it
 std::atomic<ULONGLONG> g_tick_ms{0};  // when the script tick last ran (it stands still while the game's pause menu is open)
@@ -919,6 +921,7 @@ void session_ends()
 {
     const bool eyes = iris::t.entry != 0, his = iris_elsewhere();
     ++g_epoch, g_loading = true, nude_off_both();
+    glasses::clear();
     for (const int side : {0, 1}) {
         const Side one(side);
         g_her_shape = {}, g_hair.own.clear();
@@ -1209,10 +1212,13 @@ void look_at(Ped& p, bool played)
 {
     const Row row = capture(p.h);
     if (row.empty() || rule::foreign(row)) {
-        p.ours = false;
+        p.ours = false, p.gl_hat = false;
         return;
     }
     p.ours = rule::has(row, g_donor.head) && rule::has(row, g_donor.upper);
+    p.gl_hat = std::any_of(row.begin(), row.end(), [](const Item& i) { return g_kinds.headwear.count(i.h) > 0; });
+    if (rule::has(row, rule::who->head))
+        glasses::sample_own(p.ptr, g_side);
     if (played && g_lower_tag && p.pend < 0 && std::none_of(row.begin(), row.end(), [](const Item& i) { return rule::lower_piece(i.h); })) {
         lower_tag_off();
         logf("the women's lower layer: off again (she is covered)");
@@ -1559,6 +1565,7 @@ void run_one(bool missed)  // for Lucia, then for Jason
         if (p.ptr == her)
             iris::tick(her, p.pend >= 0 ? Item{} : p.eyes, g_epoch, false);
     }
+    glasses::update_side(g_side, g_peds);
 }
 void tick_body()
 {
@@ -1743,6 +1750,7 @@ VISE_PLUGIN_SHUTDOWN(const vise_host_api_v1* host)
     if (g_ui_thread)
         WaitForSingleObject(g_ui_thread, 3000), CloseHandle(g_ui_thread), g_ui_thread = nullptr;
     g_host.unregister_tick(g_tick);
+    glasses::clear();
     skin::stop();
     jiggle::stop();
     hook_let_go(g_session);

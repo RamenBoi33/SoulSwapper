@@ -512,6 +512,35 @@ void tags_off()
     g_tags.clear();
 }
 
+// The style of the first worn piece whose item hash is in `items`, read live from MetaPed, or 0 if none is worn.
+uint32_t ped_item_style_in(uintptr_t ped, const std::unordered_set<uint32_t>& items)
+{
+    uint32_t style = 0;
+    __try {
+        uint32_t ecs = 0;
+        if (!ped || !rd(ped + 0x9C, ecs) || !ecs)
+            return 0;
+        const auto meta = reinterpret_cast<uintptr_t (*)(uint32_t)>(g_base + 0xFE83B0)(ecs);
+        uint32_t count = 0;
+        if (!meta || !rd(meta + 0x160, count) || count > 512)
+            return 0;
+        for (uint32_t i = 0; i < count; ++i) {
+            uintptr_t block = 0;
+            if (!rd(meta + 0x168 + size_t(i / 3) * 8, block) || !block)
+                continue;
+            const uintptr_t at = block + size_t(i % 3) * 0x28;
+            uintptr_t kit = 0, record = 0;
+            uint32_t item = 0, st = 0;
+            if (!rd(at, kit) || !kit || !rd(kit + 0x50, item) || !items.count(item) || !rd(at + 8, record) || !record)
+                continue;
+            uint32_t ri = 0;
+            if (rd(record, ri) && ri == item && rd(record + 4, st) && st)
+                return st;
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+    return style;
+}
 bool coll_valid(uint32_t c) { return (c & 0xFFFF) != 0xFFFF; }
 uint32_t coll_new()
 {
@@ -587,6 +616,10 @@ void read_places(rule::Kinds& kinds)
             memcpy(&h, g + 0x10 + k * 12, 4), memcpy(&idx, g + 0x14 + k * 12, 4);
             if (g[k] >= 0x80 || !h || idx >= count || !rd(dense + size_t(idx) * 0x58 + 0x18, place))
                 continue;
+            if (place == 0xd49a5421u && !rule::clothing(h))
+                kinds.eyewear.insert(h);
+            if (rule::headwear_place(place) && !rule::clothing(h))
+                kinds.headwear.insert(h);
             if (place == 0xea24b45e && !rule::clothing(h)) {
                 kinds.eyes.insert(h);  // eye/face looks: a mod's eye colours are these
                 kinds.clothes.erase(h);
