@@ -725,8 +725,14 @@ void answer(HookRegs* r, uintptr_t ped, uint64_t token, bool photo)
             p->on = ready;
     const auto was = g_outs.find(p->on);
     bool keep = was != g_outs.end() && fits_raw(was->second.look, &token) == 1;
-    if (keep && !photo)
-        keep = same_pieces(dressed_parts(was->second.want), dressed_parts(want));
+    if (keep && !photo) {
+        // Keep the last look while the new files load unless this was only taking pieces off or changing their
+        // style: that must not flash back the garment or style she just changed. A different outfit preview
+        // (new pieces) keeps the whole previous look so the player's skin never disappears while it loads.
+        const Row before = dressed_parts(was->second.want), after = dressed_parts(want);
+        if (!same_pieces(before, after))
+            keep = std::any_of(after.begin(), after.end(), [&](const Item& i) { return !rule::has(before, i.h); });
+    }
     if (keep)
         hand(r, was->second);
     p->pend = id, p->pend_at = g_now, p->pend_check = !keep, p->pend_base = dressed_parts(game);

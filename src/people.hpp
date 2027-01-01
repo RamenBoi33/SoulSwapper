@@ -134,7 +134,7 @@ inline int kind_of(const Piece& i, uint32_t place, const rule::Kinds& kinds)
 {
     const bool head = rule::in(tables::HEADS, i.h), body = rule::in(tables::BODY_MESHES, i.h);
     const int look = kinds.of(i.h);
-    int kind = head || body ? 1 : rule::clothing(i.h) || rule::tattoo_place(place) ? 3 : place_kind(place);
+    int kind = head || body ? 1 : kinds.clothing(i.h) || rule::tattoo_place(place) ? 3 : place_kind(place);
     // a piece the salon tables name: only lashes and skin details are the body's
     if (kind != 3 && look >= 0 && !(look >= 8 && look <= 10) && !(look >= 34 && look <= 43 && look != 35 && look != 37 && look != 42))
         kind = 3;
@@ -161,7 +161,7 @@ inline uint32_t drawn(const Person& p, uint32_t h)  // the skin layer a piece of
 inline bool other_layer(const Piece& i, const rule::Kinds& kinds, const Person& p)
 {
     const uint32_t place = i.place ? i.place : known_place(i.h);
-    if (!place || rule::tattoo_place(place) || rule::clothing(i.h) || kinds.of(i.h) >= 0 || rule::anatomy_piece(i.h) || rule::in(tables::CHILD, i.h))
+    if (!place || rule::tattoo_place(place) || kinds.clothing(i.h) || kinds.of(i.h) >= 0 || rule::anatomy_piece(i.h) || rule::in(tables::CHILD, i.h))
         return false;
     if (rule::who->man && (hair_zone(place) >= 0 || place == 0x2a7a13a4 || place == 0x8c8f5410))  // his hair has rows of its own; what is under his underwear stays the game's
         return false;
