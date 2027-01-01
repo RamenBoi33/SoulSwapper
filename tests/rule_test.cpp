@@ -314,13 +314,104 @@ int main(int c, char** a)
         OK(all4(dress(a, false, d, s, k, half)) && !has(dress(a, false, d, s, k, half), 0xa211f099));
         Row a3 = a; a3.push_back({0xa211f099, 0x44e21c90});
         OK(all4(dress(a3, true, d, s, k, half)) && has(dress(a3, true, d, s, k, half), 0xa211f099));
-        // another woman's brow colour never goes on, and one left on her from before comes off
+        // another woman's brow colour never goes on, and one left on her from before comes off (the old behaviour) - but a
+        // brow colour from the game or Leonida Outfitters stays, even when the donor carries one
         Donor o = d; o.core.push_back({0x0a2d00a2, 0x44e21c90});
         Row a2 = a; a2.push_back({0x0a2d00a2, 0x44e21c90});
-        OK(!has(dress(a2, false, o, s, k, none), 0x0a2d00a2) && all4(dress(a2, false, o, s, k, none)));
+        OK(has(dress(a2, false, o, s, k, none), 0x0a2d00a2) && all4(dress(a2, false, o, s, k, none)));
         // Lucia's own body (the donor is out of memory): the natural four as the game has them, not twice
         const Row wo = own(a, d, s, k, none);
         OK(all4(wo) && std::count_if(wo.begin(), wo.end(), [](const Item& i) { return i.h == 0x776b20b8; }) == 1);
+    }
+    {   // eye and brow colours are the game's own (Leonida Outfitters and the shops): never remembered or put back
+        OK(!salon(8) && !salon(10) && !salon(7) && !salon(9));
+        Row r = row("302a68d6 a215192a 6f409e6e 2e50b2e8 5305781b 8ee41e40 22a15897");
+        for (const auto& i : d.core)
+            if (!has(r, i.h))
+                r.push_back(i);
+        for (auto& i : r) {
+            if (i.h == 0x776b20b8) i.h = 0xbadc0e11;  // a mod's brow colour, not in the tables
+            if (i.h == 0x72c83830) i.h = 0xbadc0e12;  // its eye (contact lens) colour
+        }
+        Memory mm = m; mm.look[8] = {0x55d37bfc, 0x44e21c90}; mm.look[10] = {0x1aa4451f, 0x44e21c90};
+        const Row w = dress(r, false, d, s, k, mm);
+        OK(has(w, 0xbadc0e11) && has(w, 0xbadc0e12) && !has(w, 0x55d37bfc) && !has(w, 0x1aa4451f) && worn(w, d, s, k));
+        Kinds lk = k; lk.live[0xbadc0e11] = 8; lk.live[0xbadc0e12] = 10;
+        Donor o2 = d; o2.core.push_back({0xbadc0e21, 0x44e21c90}); o2.core.push_back({0xbadc0e22, 0x44e21c90});
+        lk.live[0xbadc0e21] = 8; lk.live[0xbadc0e22] = 10;
+        const Row wd = dress(r, true, o2, s, lk, mm);
+        OK(!has(wd, 0xbadc0e21) && !has(wd, 0xbadc0e22) && has(wd, 0xbadc0e11) && has(wd, 0xbadc0e12));
+        Donor o3 = d; o3.off.insert(0xbadc0e11); o3.off.insert(0xbadc0e12);
+        const Row wf = dress(r, true, o3, s, lk, mm);
+        OK(has(wf, 0xbadc0e11) && has(wf, 0xbadc0e12) && worn(wf, o3, s, lk));
+        Learner L; Memory keep = m;
+        L.observe(r, 1, 0, d, lk, keep);
+        L.observe(r, 1, 4, d, lk, keep);
+        OK(!keep.look.count(8) && !keep.look.count(10));
+    }
+    {   // a mod's eye look (an eye/face piece, place EA24B45E) takes the donor's face piece's place
+        Kinds ek = k; ek.eyes.insert(0xbadc0e31); ek.eyes.insert(0xbadc0e32);
+        Row r = row("302a68d6 a215192a 6f409e6e 2e50b2e8 5305781b 776b20b8 72c83830 22a15897");
+        for (const auto& i : d.core)
+            if (!has(r, i.h))
+                r.push_back(i);
+        r.push_back({0xbadc0e31, 0x44e21c90});  // her chosen eye look, in place of her own eyes
+        std::erase_if(r, [&](const Item& i) { return i.h == 0x9b098d4e || i.h == d.face; });
+        const Row w = dress(r, false, d, s, ek, m);
+        OK(has(w, 0xbadc0e31) && !has(w, d.face) && worn(w, d, s, ek) && dress(w, true, d, s, ek, m) == w);
+        Donor prev = d; prev.off.insert(0xbadc0e31);  // an earlier donor's eyes: not the chosen look
+        const Row wp = dress(r, false, prev, s, ek, m);
+        OK(!has(wp, 0xbadc0e31) && has(wp, d.face));
+    }
+    {   // nails and toenails are two kinds: both remembered, recalled and learned apart
+        Kinds nk = k;
+        const uint32_t hand = 0x0ab343c7, toe = 0x3817d577;
+        nk.live[hand] = 18; nk.live[toe] = 19;
+        OK(nk.of(hand) == 18 && nk.of(toe) == 19);
+        Memory nm;
+        nm.set(18, {hand, 0x44e21c90});
+        nm.set(19, {toe, 0x44e21c90});
+        Row base = native;
+        std::erase_if(base, [&](const Item& i) { return nk.of(i.h) == 18 || nk.of(i.h) == 19; });
+        Row r = base; r.push_back({hand, 0x44e21c90}); r.push_back({toe, 0x44e21c90});
+        const Row w = dress(r, false, d, s, nk, nm);
+        OK(has(w, hand) && has(w, toe) && dress(w, false, d, s, nk, nm) == w);
+        const Row recalled = dress(base, false, d, s, nk, nm);
+        OK(has(recalled, hand) && has(recalled, toe));
+        const auto looks = Learner::looks(r, d, nk);
+        OK(looks.count(18) && looks.count(19) && looks.at(18).h == hand && looks.at(19).h == toe);
+    }
+    {   // Leonida Outfitters' extra wearables are clothes too, though no table has them: kept last, with their style
+        Kinds kd = k;
+        const Item glasses{0x75eb6ec1, 0xebfd59b5}, pants{0x6f37354a, 0x0ca9532a}, hoodie{0xe89f6fa7, 0xd859b1dc};
+        OK(!rule::clothing(glasses.h) && !rule::clothing(pants.h) && rule::clothing(hoodie.h));
+        kd.clothes.insert({glasses.h, pants.h});
+        OK(kd.clothing(glasses.h) && kd.clothing(pants.h) && kd.clothing(hoodie.h));
+        Row r = good; r.push_back(glasses); r.push_back(pants); r.push_back(hoodie);
+        const Row w = dress(r, true, d, s, kd, m);
+        const auto item = [&](uint32_t h) { auto it = std::find_if(w.begin(), w.end(), [&](const Item& i) { return i.h == h; }); return it == w.end() ? Item{} : *it; };
+        OK(item(glasses.h) == glasses && item(pants.h) == pants && item(hoodie.h) == hoodie);
+        const auto body = std::find_if(w.begin(), w.end(), [&](const Item& i) { return i.h == d.lower; }) - w.begin();
+        for (size_t i = 0; i < w.size(); ++i)
+            if (kd.clothing(w[i].h)) OK(static_cast<int>(i) > body);
+        OK(clothes_of(w, kd).size() == clothes_of(w).size() + 2 && has(clothes_of(w, kd), glasses.h) && has(clothes_of(w, kd), pants.h));
+        // a repeated item hash keeps the game's later variant, not the first
+        Row dup = good;
+        dup.push_back({glasses.h, 0x026594cd});
+        dup.push_back(glasses);
+        dup.push_back({glasses.h, 0x026594cd});
+        dup.push_back(glasses);
+        const Row wd = dress(dup, true, d, s, kd, m);
+        const auto found = std::find_if(wd.begin(), wd.end(), [&](const Item& i) { return i.h == glasses.h; });
+        OK(std::count_if(wd.begin(), wd.end(), [&](const Item& i) { return i.h == glasses.h; }) == 1 && found != wd.end() && *found == glasses);
+        // who saves her: a clothing piece outside the static tables is no other layer, and comes across as clothing
+        people::Person p;
+        p.items.push_back({glasses.h, people::BASE, 0});
+        OK(people::kind_of(p.items.back(), people::P_HEAD, kd) == 3 && !people::other_layer(p.items.back(), kd, p));
+        // the learner's remembered clothes use the same live wearables as the game row: trusted must compare them with it
+        Memory lm = m; Learner L; Row g = good; g.push_back(glasses);
+        L.observe(g, 1, 0, d, kd, lm); L.observe(g, 1, 3, d, kd, lm);
+        OK(L.trusted(g, 1, d, kd));
     }
     printf("%d checks, %d failed\n", n, bad);
     return bad ? 1 : 0;

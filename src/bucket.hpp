@@ -153,7 +153,7 @@ void settings_out(std::ostream& f)
 // One more layer kept on every body; one a place, the newest.
 void keep_piece(const people::Piece& i)
 {
-    if (!i.h || !i.place || rule::tattoo_place(i.place) || rule::in(tables::CHILD, i.h) || rule::clothing(i.h))
+    if (!i.h || !i.place || rule::tattoo_place(i.place) || rule::in(tables::CHILD, i.h) || g_kinds.clothing(i.h))
         return;
     std::erase_if(g_kept, [&](const auto& k) { return k.h == i.h || k.place == i.place; });
     if (g_kept.size() < 40)

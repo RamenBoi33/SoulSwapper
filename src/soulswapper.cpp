@@ -169,10 +169,22 @@ void read_memory()
     while (std::getline(r, l))
         if (sscanf(l.c_str(), "past %x", &h) == 1)
             g_memory.past.insert(h);
-        else if (sscanf(l.c_str(), "%d %x:%x", &kind, &h, &v) == 3 && rule::salon(kind)) {
-            g_memory.look[kind] = {h, v};
+        else if (sscanf(l.c_str(), "%d %x:%x", &kind, &h, &v) == 3) {
+            // old files gave nails and toenails one kind (18): the piece's place, when known, says which it is
+            int k = kind;
+            if (const uint32_t place = rule::place_of(h))
+                for (const auto& p : LOOK_PLACES)
+                    if (p.place == place) {
+                        k = p.kind;
+                        break;
+                    }
+            if (const int known = g_kinds.of(h); known >= 0)
+                k = known;
+            if (!rule::salon(k))
+                continue;
+            g_memory.look[k] = {h, v};
             if (g_kinds.of(h) < 0)
-                g_kinds.live[h] = static_cast<uint8_t>(kind);
+                g_kinds.live[h] = static_cast<uint8_t>(k);
         }
 }
 bool read_data()
@@ -243,6 +255,8 @@ struct Ped {
     vise::NativeHandle h{};
     int on = -1;    // our outfit on her
     int pend = -1;  // ours, waiting for its files
+    bool pend_check = true;  // the ped's clothes/styles must still be what the pending outfit was made from
+    Row pend_base;           // what she wore besides body/head/skin when the pending outfit was asked for
     double pend_at = 0, seen = 0;
     bool ours = false;    // the last look at her found the donor's body on her
     Item eyes{};          // the eye piece she had on then
@@ -443,11 +457,22 @@ int out_for(Row want)
     }
     return -1;
 }
+bool body_piece(uint32_t h);  // defined below (also used to compare only the pieces other than body/head/skin)
 bool same_pieces(Row a, Row b)
 {
     const auto less = [](const Item& x, const Item& y) { return x.h == y.h ? x.v < y.v : x.h < y.h; };
     std::sort(a.begin(), a.end(), less), std::sort(b.begin(), b.end(), less);
     return a == b;
+}
+// What a look wears besides the body, head and skin: clothes, hair, make-up and the other style slots.
+Row dressed_parts(const Row& r)
+{
+    Row out;
+    out.reserve(r.size());
+    for (const auto& i : r)
+        if (!body_piece(i.h))
+            out.push_back(i);
+    return out;
 }
 std::string diff(const Row& from, const Row& to)
 {
@@ -530,7 +555,7 @@ Row with_shape(const Row& game, Row r, From from)
 }
 Row wanted(const Row& game, From from = From::Her)
 {
-    const Row r = with_kept(rule::dress(game, g_learner.trusted(game, g_epoch, g_donor), g_donor, g_cfg.rule, g_kinds, memory()));
+    const Row r = with_kept(rule::dress(game, g_learner.trusted(game, g_epoch, g_donor, g_kinds), g_donor, g_cfg.rule, g_kinds, memory()));
     return with_shape(game, with_hair(game, r, from == From::Her, from == From::Copy), from);
 }
 
@@ -551,13 +576,13 @@ void keep_photo(int id)
 // Whole and ready now: in the same clothes, else the one used last. -1: none.
 int ready_photo(const Row& game, uint64_t token)
 {
-    const Row clothes = rule::clothes_of(game);
+    const Row clothes = rule::clothes_of(game, g_kinds);
     int best = -1;
     bool same = false;
     for (const auto& [id, o] : g_outs) {
         if (o.stale || !rule::worn(o.want, g_donor, g_cfg.rule, g_kinds) || fits_raw(o.look, &token) != 1)
             continue;
-        const bool s = rule::clothes_of(o.want) == clothes;
+        const bool s = rule::clothes_of(o.want, g_kinds) == clothes;
         if (best < 0 || (s && !same) || (s == same && o.used > g_outs[best].used))
             best = id, same = s;
     }
@@ -628,7 +653,7 @@ void answer_own(HookRegs* r, uintptr_t ped, uint64_t token, const Row& game)
     if (now)
         hand(r, g_outs[id]), p->on = id;
     else
-        p->pend = id, p->pend_at = g_now;
+        p->pend = id, p->pend_at = g_now, p->pend_check = true, p->pend_base = dressed_parts(game);
     ++g_own;
     logf("dressed %p: the donor is not in memory and the game's outfit has no whole body - Lucia's own %s: %s", reinterpret_cast<void*>(ped), now ? "at once" : "follows",
          diff(game, want).c_str());
@@ -693,15 +718,18 @@ void answer(HookRegs* r, uintptr_t ped, uint64_t token, bool photo)
              diff(game, want).c_str());
         return;
     }
-    // files still loading: what she has on of ours stays a moment longer, so Lucia's own head never flashes up
+    // files still loading: keep the last outfit only when its clothes and styles are the same (a body-only change),
+    // so a garment she just switched off never flashes back while the new one loads
     if (photo)
         if (const int ready = ready_photo(game, token); ready >= 0)
             p->on = ready;
     const auto was = g_outs.find(p->on);
-    const bool keep = was != g_outs.end() && fits_raw(was->second.look, &token) == 1;
+    bool keep = was != g_outs.end() && fits_raw(was->second.look, &token) == 1;
+    if (keep && !photo)
+        keep = same_pieces(dressed_parts(was->second.want), dressed_parts(want));
     if (keep)
         hand(r, was->second);
-    p->pend = id, p->pend_at = g_now;
+    p->pend = id, p->pend_at = g_now, p->pend_check = !keep, p->pend_base = dressed_parts(game);
     ++g_later;
     logf("dressed %p (%s): ours follows when its files are in%s, %u -> %zu pieces: %s", reinterpret_cast<void*>(ped), ped == player_ptr() ? "played" : "copy or companion",
          keep ? " (the last one stays till then)" : "", n, want.size(), diff(game, want).c_str());
@@ -1039,7 +1067,7 @@ bool body_piece(uint32_t h) { return rule::anatomy_piece(h) || rule::has(g_donor
 // Clothes, and what lies under them without being in any list of clothes: it can hold the very place a bikini needs.
 bool garment(uint32_t h)
 {
-    if (rule::clothing(h))
+    if (g_kinds.clothing(h))
         return true;
     if (rule::body_shape(h) && !nude_skin(h))  // how fat and fit she is
         return false;
@@ -1091,7 +1119,7 @@ bool body_skin(uint32_t h)
     return g == people::GROUP_BODY_SKIN;
 }
 // Clothes the game itself would call so: of its lists, or at a place that covers her. Not a layer of hers it cannot place.
-bool real_clothes(uint32_t h) { return rule::clothing(h) || cover_of(place_now(h)) != 0; }
+bool real_clothes(uint32_t h) { return g_kinds.clothing(h) || cover_of(place_now(h)) != 0; }
 // What she has but her clothes; what they hid shows, as the game has it when she undresses: her nipples (the rule makes them
 // the ones that fit the donor's body), her pubic hair and the skin under her clothes. Lucia's undressed skin only where the
 // woman has none of her own: her own piece at that place (a pregnant belly, a dancer's own layer) or her own body skin stays,
@@ -1206,7 +1234,7 @@ void look_at(Ped& p, bool played)
         const int id = out_for(rule::own(row, g_donor, g_cfg.rule, g_kinds, memory()));
         if (id < 0)
             return;
-        ++p.tries, p.pend = id, p.pend_at = g_now;
+        ++p.tries, p.pend = id, p.pend_at = g_now, p.pend_check = true, p.pend_base = dressed_parts(row);
         logf("%p: the donor is still not in memory and her body is not whole - Lucia's own goes on", reinterpret_cast<void*>(p.ptr));
         return;
     }
@@ -1239,7 +1267,9 @@ void look_at(Ped& p, bool played)
     if (p.tries >= 3 && p.tried_rev == g_rev && same_pieces(p.tried, want)) {
         // The game will not have it so: left alone till she is dressed again. But not with half a body: the donor is asked for anew.
         static double next = 0;
-        if (g_now >= next && !(rule::has(row, g_donor.head) && rule::has(row, g_donor.upper) && rule::has(row, g_donor.lower) && (!g_donor.face || rule::has(row, g_donor.face)))) {
+        const bool eyes = !g_donor.face || rule::has(row, g_donor.face) ||
+                          std::any_of(row.begin(), row.end(), [&](const Item& i) { return i.h != LUCIA_EYES && rule::eye_piece(i.h, g_kinds); });
+        if (g_now >= next && !(rule::has(row, g_donor.head) && rule::has(row, g_donor.upper) && rule::has(row, g_donor.lower) && eyes)) {
             next = g_now + 20;
             lose_donor(g_donor.face ? g_donor.face : g_donor.head);
         }
@@ -1257,7 +1287,7 @@ void look_at(Ped& p, bool played)
     if (nude_now() && g_nude.on && !dressed)
         g_nude.id = id;
     ++p.tries;
-    p.pend = id, p.pend_at = g_now;
+    p.pend = id, p.pend_at = g_now, p.pend_check = true, p.pend_base = dressed_parts(row);
     logf("%p (%s) %s: %s", reinterpret_cast<void*>(p.ptr), played ? "played" : "copy or companion", right ? "gets her skin details" : !dressed ? "changes for the menu" : "is not right", diff(row, want).c_str());
     p.redo = false;
 }
@@ -1503,8 +1533,20 @@ void run_one(bool missed)  // for Lucia, then for Jason
             if (f == 1 && rule::has(g_outs[p.pend].want, g_donor.head) && !donor_here())
                 continue;  // (lose_donor took it off the list)
             if (f == 1) {
-                put_on(p, p.pend, "its files are in");
-                g_look_now.store(true);
+                // The ped may have changed clothes or styles directly since the pending outfit was made (a shop
+                // preview or purchase does not always come through the dress hook). Never put the old look over it.
+                if (p.pend_check) {
+                    const Row now = capture(p.h);
+                    if (!now.empty() && !same_pieces(dressed_parts(now), p.pend_base)) {
+                        logf("the look on %p changed since it was asked for - the pending outfit is dropped", reinterpret_cast<void*>(p.ptr));
+                        p.pend = -1;
+                        g_look_now.store(true);
+                    }
+                }
+                if (p.pend >= 0) {
+                    put_on(p, p.pend, "its files are in");
+                    g_look_now.store(true);
+                }
             } else if (f != -1 || g_now - p.pend_at > 10) {
                 logf("the outfit for %p did not come in (%d)", reinterpret_cast<void*>(p.ptr), f);
                 const int gone = p.pend;

@@ -295,7 +295,7 @@ void tick(bool open)
             const Row clothes = her_clothes();
             const int id = clothes.empty() ? -1 : out_for(wanted(clothes, From::Copy));
             if (id >= 0)
-                p->pend = id, p->pend_at = g_now, p->tries = 0;
+                p->pend = id, p->pend_at = g_now, p->tries = 0, p->pend_check = false;
             c.asked = id >= 0 || clothes.empty();
         }
         if ((!p || !c.asked || p->pend >= 0 || (!p->ours && !g_plain)) && g_now - c.since < 5)

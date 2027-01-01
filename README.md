@@ -99,6 +99,7 @@ both keep their looks whoever you play.
 - What you save is in the mod's folder, not in a save game, so it is there in every playthrough.
 - An update never touches the characters or women you saved. The ones that come with the mod have their own folder, `default_people`. If
   you change one, your version is kept in `people` and is the one used. If you remove one, she stays removed.
+- **Works with Leonida Outfitters.** Eye and eyebrow colours, nail styles and its added clothing and eyewear styles stay on Lucia.
 - **Works with LarpMoreBetter.** Both can be on together, thanks to **albert79711**.
 - Soul Swapper and the Modmee Character Editor cannot be on together.
 
