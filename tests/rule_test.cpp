@@ -192,7 +192,7 @@ int main(int c, char** a)
             OK(people::allowed(p).empty() && !p.name.empty() && p.dofs.size() > 150 && p.items.size() >= 19);
             std::stringstream io; people::write(io, p); const auto q = people::read(io);          // written and read back
             OK(q.name == p.name && q.model == p.model && q.items.size() == p.items.size() && q.dofs.size() == p.dofs.size() && q.marks && !q.layers);
-            for (const auto& [id, v] : people::shape(p)) OK(!in(GAME_OWNED, id));                 // fat and muscle stay the game's
+            for (const auto& [id, v] : people::shape(p)) OK(!in(GAME_OWNED, id) && !in(OUTFIT_OWNED, id));  // fat, muscle and the glasses pose stay the game's
             auto fx = people::fit(p, k);
             if (!fx.donor.face)                                                                   // its place is learned in the game
                 for (auto& i : p.items) if (!i.place && !people::known_place(i.h) && !in(tables::HEADS, i.h) && !in(tables::BODY_MESHES, i.h) && !clothing(i.h)) { i.place = people::P_FACE; break; }
@@ -321,6 +321,12 @@ int main(int c, char** a)
         // Lucia's own body (the donor is out of memory): the natural four as the game has them, not twice
         const Row wo = own(a, d, s, k, none);
         OK(all4(wo) && std::count_if(wo.begin(), wo.end(), [](const Item& i) { return i.h == 0x776b20b8; }) == 1);
+    }
+    {   // a control the game sets from worn glasses is the outfit's, never part of a person's shape
+        people::Person gp;
+        gp.dofs = {{0x1192d2c0, 1.f}, {0x1446fca2, 0.5f}};
+        const auto gs = people::shape(gp);
+        OK(in(OUTFIT_OWNED, 0x1192d2c0) && gs.size() == 1 && gs[0].first == 0x1446fca2 && gs[0].second == 0.5f);
     }
     printf("%d checks, %d failed\n", n, bad);
     return bad ? 1 : 0;

@@ -125,6 +125,8 @@ void read_ini(bool first)
             if (sscanf(key.c_str(), "%x", &id) == 1 && sscanf(val.c_str(), "%f", &v) == 1 && std::isfinite(v) && std::fabs(v) <= 2.f) {
                 if (rule::in(GAME_OWNED, id))
                     logf("ini: %08x is a fat or muscle control - the game's, left out", id);
+                else if (rule::in(OUTFIT_OWNED, id))
+                    logf("ini: %08x is set by what she wears - the game's, left out", id);
                 else
                     c.sliders[id] = v;
             } else
@@ -198,7 +200,7 @@ bool read_data()
     float x = 0;
     std::ifstream b(g_dir / L"body.txt");
     while (std::getline(b, l))
-        if (l[0] != '#' && sscanf(l.c_str(), "%x %f", &h, &x) == 2 && std::isfinite(x) && !rule::in(GAME_OWNED, h))
+        if (l[0] != '#' && sscanf(l.c_str(), "%x %f", &h, &x) == 2 && std::isfinite(x) && !rule::in(GAME_OWNED, h) && !rule::in(OUTFIT_OWNED, h))
             g_body.emplace_back(h, x);
     read_memory();
     logf("donor %016llx: %zu pieces go on, %zu never; %zu body controls; %zu salon choices remembered", static_cast<unsigned long long>(g_donor.model), g_donor.core.size(),
@@ -973,6 +975,8 @@ void write_shape(Ped& p, bool played)
     int moved = 0;
     std::string how;
     for (const Dof& c : controls_of(store)) {
+        if (rule::in(OUTFIT_OWNED, c.id))
+            continue;  // the game sets it from what she wears (the glasses raised/down pose); never ours
         if (rule::in(GAME_OWNED, c.id)) {  // never ours: does the game itself change them?
             const float v = c.has ? c.value : 0.f;
             if (const auto was = p.games.find(c.id); was != p.games.end() && std::fabs(v - was->second) > 0.1f && moved++ < 6) {

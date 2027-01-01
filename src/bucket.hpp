@@ -262,7 +262,7 @@ bool settings_in(const std::string& l)
     else if (sscanf(l.c_str(), "marks %d", &k[0]) == 1)  // of a 0.5.0 character
         g_old.marks = k[0] != 0;
     else if (sscanf(l.c_str(), "slider %x %f", &h, &x) == 2) {
-        if (h && std::isfinite(x) && std::fabs(x) <= 2.f && g_sliders.size() < 200)
+        if (h && std::isfinite(x) && std::fabs(x) <= 2.f && g_sliders.size() < 200 && !rule::in(OUTFIT_OWNED, h))
             g_sliders[h] = x;
     }
     else if (sscanf(l.c_str(), "cold %d", &k[0]) == 1)
@@ -334,9 +334,10 @@ void set_shape()
     g_mine.clear();
     if (p->builtin && !p->plain)
         for (const auto& [id, v] : g_cfg.sliders)
-            shape[id] = v, g_mine.insert(id);
+            if (!rule::in(OUTFIT_OWNED, id))
+                shape[id] = v, g_mine.insert(id);
     for (const auto& [id, v] : g_sliders)
-        if (!own_weight(id))
+        if (!own_weight(id) && !rule::in(OUTFIT_OWNED, id))
             shape[id] = v, g_mine.insert(id);
     for (const auto& [id, v] : g_shape)
         if (!shape.count(id))
@@ -1439,7 +1440,7 @@ std::vector<std::pair<uint32_t, float>> controls_now(uintptr_t ped)
     std::vector<std::pair<uint32_t, float>> v;
     if (const uintptr_t s = store_of(ped))
         for (const Dof& d : controls_of(s))
-            if (d.has)
+            if (d.has && !rule::in(OUTFIT_OWNED, d.id))
                 v.emplace_back(d.id, d.value);
     return v;
 }

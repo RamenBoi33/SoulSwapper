@@ -533,10 +533,11 @@ std::map<uint32_t, float> shape_now()
             shape[id] = v;
         if (p->builtin && !p->plain)
             for (const auto& [id, v] : g_cfg.sliders)
-                shape[id] = v;
+                if (!rule::in(OUTFIT_OWNED, id))
+                    shape[id] = v;
     }
     for (const auto& [id, v] : g_sliders)
-        if (!own_weight(id))
+        if (!own_weight(id) && !rule::in(OUTFIT_OWNED, id))
             shape[id] = v;
     return shape;
 }

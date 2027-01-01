@@ -1537,6 +1537,7 @@ int main(int c, char** a)
     OK(g_people.size() == 6 && g_people[1].plain && g_look == "salon" && g_shape_of == "salon" && iris::want == 0x525E45);
     OK(g_shape[0x377b0101] == 0.6938f && g_mine.count(0x377b0101) && g_donor.off.count(0xa187dec1) && g_donor.core.size() == 13 && !g_build);  // 17 with her build, which the folder does not name
     for (const uint32_t h : GAME_OWNED) OK(!g_shape.count(h));
+    for (const uint32_t h : OUTFIT_OWNED) OK(!g_shape.count(h));
     menu_tick();
     OK(!g_pic_any);
     on_key(nullptr, VK_F9, 1, VISE_KEY_MOD_REPEAT), menu_tick(); OK(!g_menu.open);

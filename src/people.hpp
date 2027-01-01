@@ -236,12 +236,12 @@ inline Fit fit(const Person& p, const rule::Kinds& kinds, bool build = true, int
         f.no = "Her eyes were not found: only her proportions can be copied.";
     return f;
 }
-// Body controls that are a person's shape: fat and muscle are the game's.
+// Body controls that are a person's shape: fat and muscle, and controls set by what she wears, are the game's.
 inline std::vector<std::pair<uint32_t, float>> shape(const Person& p)
 {
     std::vector<std::pair<uint32_t, float>> s;
     for (const auto& [id, v] : p.dofs)
-        if (std::isfinite(v) && std::fabs(v) <= 2.f && !rule::in(GAME_OWNED, id))
+        if (std::isfinite(v) && std::fabs(v) <= 2.f && !rule::in(GAME_OWNED, id) && !rule::in(OUTFIT_OWNED, id))
             s.emplace_back(id, v);
     return s;
 }
