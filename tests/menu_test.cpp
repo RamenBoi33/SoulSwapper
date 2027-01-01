@@ -420,6 +420,15 @@ void tab_checks(const std::filesystem::path& out)
     keys({VK_DOWN}); OK(g_menu.rows[g_menu.cur].text == "Hat depth");
     keys({VK_LEFT}); OK(g_sliders.count(0x0d48d712) && std::fabs(g_shape[0x0d48d712] + 0.05f) < 0.01f);
     to(A_TAB_CLEAR), keys({VK_RETURN}); OK(!g_sliders.count(0x04884f06) && !g_sliders.count(0x0d48d712) && !g_shape.count(0x04884f06) && !g_shape.count(0x0d48d712));
+    // the glasses pose: the game sets it from what she wears, unless the user overrides it here; Del goes back to the game's
+    to(A_GLASSES); OK(g_menu.rows[g_menu.cur].text == "Glasses position" && g_menu.rows[g_menu.cur].value == "game's");
+    keys({VK_RIGHT}); OK(g_sliders.count(GLASSES_POSE) && g_sliders[GLASSES_POSE] == 0.f && g_shape.count(GLASSES_POSE) && g_menu.rows[g_menu.cur].value == "down" && slurp(g_dir / "people/active.txt").find("slider 1192d2c0") != std::string::npos);
+    keys({VK_RIGHT}); OK(g_sliders[GLASSES_POSE] == 1.f && g_shape[GLASSES_POSE] == 1.f && g_menu.rows[g_menu.cur].value == "raised");
+    keys({VK_RIGHT}); OK(!g_sliders.count(GLASSES_POSE) && !g_shape.count(GLASSES_POSE) && g_menu.rows[g_menu.cur].value == "game's");
+    keys({VK_LEFT}); OK(g_sliders.count(GLASSES_POSE) && g_sliders[GLASSES_POSE] == 1.f);
+    keys({VK_DELETE}); OK(!g_sliders.count(GLASSES_POSE) && !g_shape.count(GLASSES_POSE));
+    g_sliders[GLASSES_POSE] = 0.f, set_shape(), save_active(); OK(g_shape.count(GLASSES_POSE));
+    to(A_TAB_CLEAR), keys({VK_RETURN}); OK(!g_sliders.count(GLASSES_POSE) && !g_shape.count(GLASSES_POSE));
     g_sliders.clear(), set_shape(), save_active();
     // next to the menu: turning her and coming closer, nothing in the menu moves
     const int cur = g_menu.cur;

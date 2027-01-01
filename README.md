@@ -57,8 +57,9 @@ another's proportions and a third's freckles.
 ### 3. Make her yours
 
 **Body and skin** has sliders for her proportions, bounce and skin: tone, tan lines, sunburn, freckles, areolas, marks,
-cellulite, stretch marks and veins. **Hat** has sliders for how her hat sits (shift, depth, size, tilt, turn and lean; the
-shared ones also shape a hoodie's hood). **Eye colour** takes any colour.
+cellulite, stretch marks and veins. **Gear** has sliders for how her hat sits (shift, depth, size, tilt, turn and lean; the
+shared ones also shape a hoodie's hood) and a **Glasses position** control (game's, down or raised). **Eye colour** takes
+any colour.
 
 <p align="center"><img src="art/shot-body.webp" width="760" alt="The waist sliders"></p>
 <p align="center"><img src="art/shot-eyes.webp" width="760" alt="Choosing an eye colour"></p>

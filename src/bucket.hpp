@@ -262,7 +262,7 @@ bool settings_in(const std::string& l)
     else if (sscanf(l.c_str(), "marks %d", &k[0]) == 1)  // of a 0.5.0 character
         g_old.marks = k[0] != 0;
     else if (sscanf(l.c_str(), "slider %x %f", &h, &x) == 2) {
-        if (h && std::isfinite(x) && std::fabs(x) <= 2.f && g_sliders.size() < 200 && !rule::in(OUTFIT_OWNED, h))
+        if (h && std::isfinite(x) && std::fabs(x) <= 2.f && g_sliders.size() < 200 && (!rule::in(OUTFIT_OWNED, h) || h == GLASSES_POSE))
             g_sliders[h] = x;
     }
     else if (sscanf(l.c_str(), "cold %d", &k[0]) == 1)
@@ -337,7 +337,7 @@ void set_shape()
             if (!rule::in(OUTFIT_OWNED, id))
                 shape[id] = v, g_mine.insert(id);
     for (const auto& [id, v] : g_sliders)
-        if (!own_weight(id) && !rule::in(OUTFIT_OWNED, id))
+        if (!own_weight(id) && (!rule::in(OUTFIT_OWNED, id) || id == GLASSES_POSE))
             shape[id] = v, g_mine.insert(id);
     for (const auto& [id, v] : g_shape)
         if (!shape.count(id))

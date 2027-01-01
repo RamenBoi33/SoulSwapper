@@ -975,8 +975,8 @@ void write_shape(Ped& p, bool played)
     int moved = 0;
     std::string how;
     for (const Dof& c : controls_of(store)) {
-        if (rule::in(OUTFIT_OWNED, c.id))
-            continue;  // the game sets it from what she wears (the glasses raised/down pose); never ours
+        if (rule::in(OUTFIT_OWNED, c.id) && !g_mine.count(c.id) && !p.wrote.count(c.id))
+            continue;  // the game sets it from what she wears; only the explicit UI override is written, and its reset hands it back
         if (rule::in(GAME_OWNED, c.id)) {  // never ours: does the game itself change them?
             const float v = c.has ? c.value : 0.f;
             if (const auto was = p.games.find(c.id); was != p.games.end() && std::fabs(v - was->second) > 0.1f && moved++ < 6) {
@@ -997,7 +997,7 @@ void write_shape(Ped& p, bool played)
             if (put != p.wrote.end() && g_back_to.count(c.id) && p.returned.insert(c.id).second) {
                 logf("shape: control %08x back to the game's %.3f on %p (it had %.3f of ours)", c.id, p.natural.count(c.id) ? p.natural[c.id] : 0.f, reinterpret_cast<void*>(p.ptr), put->second);
                 set_param(store, c.id, p.natural.count(c.id) ? p.natural[c.id] : 0.f);
-                p.wrote.erase(c.id);
+                p.wrote.erase(c.id), p.natural.erase(c.id);
             }
             continue;
         }

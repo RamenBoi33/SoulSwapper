@@ -60,7 +60,7 @@ enum Act {
     A_NONE, A_ADD, A_PEOPLE, A_OPEN, A_BODY, A_EYES, A_PUT, A_COPY, A_RENAME, A_REMOVE, A_SLIDE, A_SLIDE_CLEAR, A_TAB_CLEAR, A_BOUNCE, A_BOUNCE_CLEAR,
     A_MIX, A_EYES_ON, A_EYES_OFF, A_PRESET, A_EYE_SAVE, A_EYE_USE, A_EYE_RENAME, A_EYE_REMOVE, A_SKIN, A_SKIN_SET, A_SKIN_CLEAR, A_PICK, A_TAN_SHAPE, A_VEIN_KIND, A_NUDE,
     A_CHARS, A_CHAR_NEW, A_CHAR_OPEN, A_CHAR_USE, A_CHAR_OVER, A_CHAR_RENAME, A_CHAR_REMOVE, A_TRY, A_CAM_RESET, A_TAB, A_RESET, A_BACK,
-    A_OTHERS, A_OTHER, A_UNDO, A_FIND, A_FETCH, A_FIELD, A_FOLD, A_BODY_VARIANT, A_OWN_WEIGHT, A_HAIR
+    A_OTHERS, A_OTHER, A_UNDO, A_FIND, A_FETCH, A_FIELD, A_FOLD, A_BODY_VARIANT, A_OWN_WEIGHT, A_HAIR, A_GLASSES
 };
 struct Preset {
     const char* name;
@@ -95,7 +95,7 @@ void rgb_hsv(int rgb, float* o)
 // The Sliders page: the body's tabs, then the hat fit, the bounce and the skin.
 constexpr int BODY_TABS = static_cast<int>(std::size(people::TABS)), HAT_TAB = BODY_TABS, BOUNCE_TAB = BODY_TABS + 1, SKIN_TAB = BODY_TABS + 2, TABS = BODY_TABS + 3;
 int tabs() { return TABS; }  // Jason has "Hair" where Lucia has "Bounce"
-const char* tab_name(int k) { return k < BODY_TABS ? people::TABS[k] : k == HAT_TAB ? "Hat" : k == SKIN_TAB ? "Skin" : g_side ? "Hair" : "Bounce"; }
+const char* tab_name(int k) { return k < BODY_TABS ? people::TABS[k] : k == HAT_TAB ? "Gear" : k == SKIN_TAB ? "Skin" : g_side ? "Hair" : "Bounce"; }
 
 // ---- Keys: from the window's thread to the tick
 enum class In { Key, Move, Down, Up, Wheel, MDown };
@@ -388,7 +388,7 @@ void VISE_CALL on_hud(void*, const vise_draw_api_v1* d)
                 if (now)
                     rect(tx + 2 * s, y, tw, th, ORANGE);
                 frame(tx + 2 * s, y, tw, th, now ? (on ? LIME : ORANGE) : GREY, (now && on ? 3 : 2) * s);  // lime round it: the keys are on the tabs
-                const char* tn = k < BODY_TABS ? people::TABS[k] : k == HAT_TAB ? "Hat" : k == SKIN_TAB ? "Skin" : p.side ? "Hair" : "Bounce";
+                const char* tn = k < BODY_TABS ? people::TABS[k] : k == HAT_TAB ? "Gear" : k == SKIN_TAB ? "Skin" : p.side ? "Hair" : "Bounce";
                 say(tx + tab_w * s / 2, y + 7 * s, upper(tn), 14, now ? BG : WHITE, MID, now);
             }
             continue;
@@ -538,7 +538,7 @@ std::map<uint32_t, float> shape_now()
                     shape[id] = v;
     }
     for (const auto& [id, v] : g_sliders)
-        if (!own_weight(id) && !rule::in(OUTFIT_OWNED, id))
+        if (!own_weight(id) && (!rule::in(OUTFIT_OWNED, id) || id == GLASSES_POSE))
             shape[id] = v;
     return shape;
 }
@@ -790,6 +790,12 @@ void menu_rows()
                     auto& r = add(s.name, A_SLIDE, games_own(s) ? "game's" : signed_text(v), true, i);
                     r.bar = std::clamp((v + 1) / 2, 0.f, 1.f), r.reset = slid(s), r.arg2 = 1;
                 }
+            if (m.tab == HAT_TAB) {
+                head("Glasses");
+                const auto it = g_sliders.find(GLASSES_POSE);
+                auto& r = add("Glasses position", A_GLASSES, it == g_sliders.end() ? "game's" : it->second >= 0.5f ? "raised" : "down", true);
+                r.step = true, r.reset = it != g_sliders.end();
+            }
             head("");
             add("Reset this tab", A_TAB_CLEAR);
             add(m.sure == A_SLIDE_CLEAR ? "Reset every slider: once more to confirm" : "Reset every slider", A_SLIDE_CLEAR, moved_text());
@@ -1027,7 +1033,10 @@ void menu_reset(const MenuRow& r)
         shape_again();
     } else if (r.act == A_HAIR)
         hair_set(r.arg, Hair::AS_IS);
-    else if (r.act == A_SKIN_SET)
+    else if (r.act == A_GLASSES) {
+        g_sliders.erase(GLASSES_POSE);
+        shape_again();
+    } else if (r.act == A_SKIN_SET)
         skin::set(r.arg, skin_own().amount[r.arg]), save_active();
     else if (r.act == A_BOUNCE)
         jiggle::set(r.arg, jiggle::DEF[r.arg]), save_active();
@@ -1089,6 +1098,17 @@ void menu_adjust(const MenuRow& r, int dir)
             at = (at + (dir < 0 ? 2 : 1)) % 3;
         while (order[at] == Hair::OWN && !from);
         hair_set(r.arg, order[at]);
+    } else if (r.act == A_GLASSES) {
+        int state = -1;
+        if (const auto it = g_sliders.find(GLASSES_POSE); it != g_sliders.end())
+            state = it->second >= 0.5f ? 1 : 0;
+        const int next = ((state + 1) + (dir < 0 ? 2 : 1)) % 3 - 1;
+        if (next < 0)
+            g_sliders.erase(GLASSES_POSE);
+        else
+            g_sliders[GLASSES_POSE] = static_cast<float>(next);
+        shape_again();
+        say(next < 0 ? "Glasses position: the game's." : next ? "Glasses position: raised." : "Glasses position: down.", 4);
     } else if (r.act == A_NUDE) {
         g_nude_on = !g_nude_on;
         save_active();
@@ -1240,6 +1260,7 @@ void menu_enter(const MenuRow& r)
     case A_TAN_SHAPE:
     case A_VEIN_KIND:
     case A_PICK:
+    case A_GLASSES:
     case A_NUDE:
     case A_COPY: menu_adjust(r, 1); break;
     case A_BODY_VARIANT:
@@ -1260,6 +1281,8 @@ void menu_enter(const MenuRow& r)
         for (const auto& s : people::SLIDERS)
             if (s.tab == m.tab)
                 g_sliders.erase(s.up), g_sliders.erase(s.down);
+        if (m.tab == HAT_TAB)
+            g_sliders.erase(GLASSES_POSE);
         shape_again();
         break;
     case A_SLIDE_CLEAR:
@@ -1664,7 +1687,7 @@ void menu_tick()
         case Page::People: p.title = "Saved women", p.sub = clipped("On Lucia: " + on_lucia()); break;
         case Page::Find: p.title = "Search", p.sub = "Enter or click: fetches her and saves her"; break;
         case Page::Person: p.title = who ? clipped(who->name, 30) : "", p.sub = who && live(*who) ? "On Lucia: a switch works at once" : "Switch on what to bring, then \"Put on Lucia\""; break;
-        case Page::Sliders: p.title = m.tab == SKIN_TAB ? "Body: skin" : m.tab == HAT_TAB ? "Hat" : "Body", p.sub = clipped(m.tab == SKIN_TAB ? "Freckles: " + (g_marks_of.empty() ? "nobody's" : name_of(g_marks_of)) + "   Tan: " + (g_tints_of.empty() ? "nobody's" : name_of(g_tints_of)) : m.tab == HAT_TAB ? "Hat and hood fit" : "Proportions: " + name_of(g_shape_of)); break;
+        case Page::Sliders: p.title = m.tab == SKIN_TAB ? "Body: skin" : m.tab == HAT_TAB ? "Gear" : "Body", p.sub = clipped(m.tab == SKIN_TAB ? "Freckles: " + (g_marks_of.empty() ? "nobody's" : name_of(g_marks_of)) + "   Tan: " + (g_tints_of.empty() ? "nobody's" : name_of(g_tints_of)) : m.tab == HAT_TAB ? "Hat and glasses fit" : "Proportions: " + name_of(g_shape_of)); break;
         case Page::Eyes: p.title = "Eye colour", p.sub = iris::want < 0 ? "The person's own" : "Your colour is on"; break;
         case Page::Skin: break;
         case Page::Characters: p.title = "Characters", p.sub = "Lucia as she is, whole, under a name"; break;
@@ -1682,7 +1705,7 @@ void menu_tick()
         else if (p.say.empty() && m.page == Page::Eyes)
             p.say = iris::note;
         else if (p.say.empty() && m.page == Page::Sliders && m.tab == HAT_TAB)
-            p.say = "Hat fit: on the hat or hood she wears. Del: back to the person's.";
+            p.say = "Hat and glasses: fit is on the hat or hood she wears; glasses can be overridden. Del: back to the person's.";
         else if (p.say.empty() && m.page == Page::Sliders && m.tab == SKIN_TAB)
             p.say = skin::note();
         else if (p.say.empty() && m.page == Page::Sliders && m.tab == BOUNCE_TAB && g_side)

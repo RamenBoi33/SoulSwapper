@@ -5,4 +5,5 @@ inline constexpr uint32_t GAME_OWNED[38] = {0x083e8443,0x0978bf99,0x1d70bfc2,0x2
 // Controls the game drives from what is worn, not from the body or face: 1192d2c0 is the glasses raised/down
 // switch read by Glasses_Accessory_BaseDeformation (1 = raised on top of the head). Saving a person while she
 // wears raised glasses captures it; writing it back on someone in down glasses raises theirs.
-inline constexpr uint32_t OUTFIT_OWNED[1] = {0x1192d2c0};
+inline constexpr uint32_t GLASSES_POSE = 0x1192d2c0;
+inline constexpr uint32_t OUTFIT_OWNED[1] = {GLASSES_POSE};
