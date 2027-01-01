@@ -562,7 +562,7 @@ Row capture(vise::NativeHandle ped)  // what she wears
     coll_release(c);
     return out;
 }
-// Hair, colours, makeup, nails and tattoos no table has a name for: known by their place in the game's catalogue.
+// Hair, colours, makeup, nails, tattoos and clothing no table has a name for: known by their place in the game's catalogue.
 void read_places(rule::Kinds& kinds)
 {
     static uint32_t at = 0;
@@ -587,15 +587,34 @@ void read_places(rule::Kinds& kinds)
             memcpy(&h, g + 0x10 + k * 12, 4), memcpy(&idx, g + 0x14 + k * 12, 4);
             if (g[k] >= 0x80 || !h || idx >= count || !rd(dense + size_t(idx) * 0x58 + 0x18, place))
                 continue;
+            if (place == 0xea24b45e && !rule::clothing(h)) {
+                kinds.eyes.insert(h);  // eye/face looks: a mod's eye colours are these
+                kinds.clothes.erase(h);
+            }
             for (const auto& p : LOOK_PLACES)
-                if (p.place == place && kinds.of(h) < 0 && !rule::clothing(h))
-                    kinds.live[h] = p.kind;
-            if (rule::tattoo_place(place) && kinds.of(h) < 0 && !rule::clothing(h))
-                kinds.live[h] = 20;  // a mod's tattoo, or one the tables do not have
+                if (p.place == place && !rule::clothing(h)) {
+                    // a remembered entry may have an old nail kind: the game's place now says which it is
+                    if (kinds.live.count(h))
+                        kinds.live[h] = p.kind;
+                    else if (kinds.of(h) < 0)
+                        kinds.live[h] = p.kind;
+                    kinds.clothes.erase(h);
+                }
+            if (rule::tattoo_place(place) && !rule::clothing(h)) {
+                if (kinds.live.count(h))
+                    kinds.live[h] = 20;
+                else if (kinds.of(h) < 0)
+                    kinds.live[h] = 20;  // a mod's tattoo, or one the tables do not have
+                kinds.clothes.erase(h);
+            }
+            if (!rule::clothing(h) && !kinds.eyes.count(h) && kinds.of(h) < 0 && !rule::look_place(place) && !rule::tattoo_place(place) &&
+                rule::place_kind(place) == 3 && !rule::anatomy_piece(h) && !rule::in(tables::HEADS, h) && !rule::in(tables::BODY_MESHES, h) &&
+                !rule::in(tables::CHILD, h))
+                kinds.clothes.insert(h);
         }
     }
     if (at >= n)
-        done = true, logf("the game's catalogue read: %zu more hair, colour, makeup, nail and tattoo pieces known", kinds.live.size());
+        done = true, logf("the game's catalogue read: %zu more hair, colour, makeup, nail and tattoo pieces, %zu clothing pieces known", kinds.live.size(), kinds.clothes.size());
 }
 
 // ---- Models
