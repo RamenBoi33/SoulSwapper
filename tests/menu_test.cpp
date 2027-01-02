@@ -812,7 +812,8 @@ struct World {
     RawPool pool{};
     RawPool* pool_at = &pool;
     int made = 0, gone = 0, released = 0, frozen = 0;
-    bool loads = true, comes = true;
+    bool loads = true, comes = true, nude = false;
+    uint32_t says = 0;
     void put(int i, uint64_t model, vise::Vec3 v)
     {
         const auto a = reinterpret_cast<uintptr_t>(arch[i]);
@@ -847,6 +848,10 @@ vise_status_t world_call(void*, uint64_t native, vise_native_ctx_v1* c)
         w.slots[3] = 0, ++w.gone;
         return ret(1);
     }
+    if (native == crowd::MATCHES) return ret(c->args[2] == crowd::NUDE && w.nude);
+    if (native == crowd::SPEAKS) return ret(ped(c->args[0]) == 1 ? w.says : 0);
+    if (native == crowd::RECEIVED) return ret(c->args[2] == 77 && c->args[3] == 5000);
+    if (native == crowd::INSULTS) return ret(ped(c->args[0]) == 1 && ped(c->args[2]) == 0);
     return VISE_ERR_NOT_SUPPORTED;
 }
 // The pause menu's copy of her: the tick stands still, and she gets the woman's proportions after the game's pose routine.
@@ -1371,6 +1376,90 @@ void find_checks(const std::filesystem::path& out)
     // one that was fetched opens on her page
     to(A_FIND), keys({VK_RETURN}), g_fetch.done = "salon", menu_tick(); OK(g_menu.page == Page::Person && g_menu.file == "salon" && g_fetch.done.empty());
     menu_close(), menu_tick();
+}
+void crowd_checks()  // who shouts at her, and the game's own word on whether she is dressed: read from a made-up game, nothing written to it
+{
+    {   // the tags of a piece and what they add up to
+        struct Prop { uint32_t key, type, cap, count; const uint32_t* v; };
+        const uint32_t tags[3] = {0x69685eda, 0x43f93ca4, 0x69685eda}, other = 7;
+        const Prop pr[3] = {{0x2d497cdb, 0, 1, 1, &other}, {crowd::TAGS, 0, 3, 3, tags}, {crowd::TAGS, 0, 1, 1, nullptr}};
+        uint8_t rec[0x58]{};
+        const Prop* at = pr;
+        const uint16_t n = 3;
+        std::vector<uint32_t> v;
+        crowd::values_of(reinterpret_cast<uintptr_t>(rec), crowd::TAGS, v); OK(v.empty());  // a piece without properties
+        memcpy(rec + 0x30, &at, 8), memcpy(rec + 0x38, &n, 2);
+        crowd::values_of(reinterpret_cast<uintptr_t>(rec), crowd::TAGS, v); OK(v == std::vector<uint32_t>({0x69685eda, 0x43f93ca4}));
+        crowd::values_of(0x10, crowd::TAGS, v); OK(v.size() == 2);
+        crowd::nude_points = {{0x69685eda, 1, {}}, {0xe960d617, 10, {}}, {0x43f93ca4, -1, {}}};
+        int sum = 0;
+        OK(crowd::points_of(v, sum) == " nude_upper:+1 covered_breasts:-1" && sum == 0);
+        OK(crowd::points_of({0xe960d617}, sum) == " nude_genitals:+10" && sum == 10 && crowd::points_of({}, sum).empty() && sum == 10);
+        crowd::nude_points.clear();
+    }
+    OK(!g_cfg.log_reactions);  // off unless asked for
+    {   // the switch, read again while the game runs, and back
+        const std::string was_ini = slurp(g_dir / "soulswapper.ini");
+        const auto put = [](const std::string& t, int later) { { std::ofstream f(g_dir / "soulswapper.ini", std::ios::binary); f << t; } std::filesystem::last_write_time(g_dir / "soulswapper.ini", std::filesystem::file_time_type::clock::now() + std::chrono::seconds(later)); read_ini(false); };
+        put("log_reactions = 1\n" + was_ini, 5); OK(g_cfg.log_reactions);
+        put(was_ini, 10); OK(!g_cfg.log_reactions);
+    }
+    static vise_host_api_v1 host{};
+    host.size = sizeof host, host.abi_major = 1, host.abi_minor = VISE_ABI_MINOR, host.invoke_native = &world_call;
+    const auto before = g_host;
+    const uintptr_t was = g_lucia[0];
+    g_host = vise::Host(&host);
+    crowd::tick(0, true), crowd::tick(0x1234, true); OK(crowd::rules.empty());  // no game: nothing
+    OK(crowd::kept_flag(0) == crowd::NO_BRAIN);
+    {
+        const FakeGame game{{{S_ENTITY_TO_GUID.rva, reinterpret_cast<void*>(+[](void* p, vise::NativeHandle* h, int) { *h = {reinterpret_cast<uint64_t>(p), 1}; })}}, 0x0ABC5000};
+        auto& w = g_world_now;
+        w = {};
+        for (const uint32_t rva : {RVA_PLAYER_PED, RVA_PED_POOL, crowd::RVA_RULES, crowd::RVA_BRAIN_STRIDE, crowd::RVA_BRAIN_INDEX, crowd::RVA_BRAIN_POOL}) VirtualAlloc(game.at + rva, 64, MEM_COMMIT, PAGE_READWRITE);
+        w.pool.storage = reinterpret_cast<uintptr_t>(w.peds), w.pool.stride = sizeof(World::Ped), w.pool.capacity = 4, w.pool.slots = reinterpret_cast<uintptr_t>(w.slots), w.pool.mask = 1;
+        const uintptr_t me = reinterpret_cast<uintptr_t>(&w.peds[0]), pool = reinterpret_cast<uintptr_t>(&w.pool);
+        memcpy(game.at + RVA_PED_POOL, &pool, 8);
+        w.put(0, 1, {1, 2, 10}), w.put(1, 2, {2, 2, 10}), w.put(2, 3, {50, 2, 10});
+        g_lucia[0] = reinterpret_cast<uintptr_t>(w.arch[0]);
+        crowd::next_look = crowd::next_ears = 0;
+        crowd::tick(me, true); OK(crowd::rules.empty());  // the rules are not there yet: asked again a second later
+        const crowd::Weight pts[2] = {{0x69685eda, 1, {}}, {0x43f93ca4, -2, {}}};
+        crowd::Rule r[2]{};
+        r[0].h = crowd::NUDE, r[0].weights = reinterpret_cast<uintptr_t>(pts), r[0].n = 2, r[0].needs = 1, r[1].h = 5;
+        const uintptr_t at = reinterpret_cast<uintptr_t>(r);
+        const uint16_t n = 2;
+        memcpy(game.at + crowd::RVA_RULES, &at, 8), memcpy(game.at + crowd::RVA_RULES + 8, &n, 2);
+        // the place where the game keeps its answer
+        static uint8_t brains[2][0x7000];
+        static uint16_t index[0x100];
+        static uint8_t head[0x200];
+        const uint32_t id = 0x60003, stride = 0x20;
+        const uintptr_t first = reinterpret_cast<uintptr_t>(brains), idx = reinterpret_cast<uintptr_t>(index), hd = reinterpret_cast<uintptr_t>(head);
+        const uint64_t size = sizeof brains[0];
+        memset(index, 0xff, sizeof index), index[3 * 0x20 + 0x1a] = 1, memcpy(head + 0x1a0, &first, 8), memcpy(head + 0x1a8, &size, 8), memcpy(w.peds[0].b + 0x9c, &id, 4);
+        memcpy(game.at + crowd::RVA_BRAIN_STRIDE, &stride, 4), memcpy(game.at + crowd::RVA_BRAIN_INDEX, &idx, 8), memcpy(game.at + crowd::RVA_BRAIN_POOL, &hd, 8);
+        OK(crowd::kept_flag(me) == 0);
+        brains[1][0x69ac] = 1; OK(crowd::kept_flag(me) == 1);
+        OK(crowd::kept_flag(reinterpret_cast<uintptr_t>(&w.peds[1])) == crowd::NO_BRAIN);
+        w.nude = true, g_now += 2;
+        const World still = w;
+        crowd::tick(me, true);
+        OK(crowd::rules.size() == 2 && crowd::rules[0] == crowd::NUDE && crowd::was_flag == 1 && crowd::was_true == std::vector<uint32_t>{crowd::NUDE});
+        OK(!crowd::counts[1].lines && crowd::nude_points.size() == 2 && crowd::nude_needs == 1 && crowd::outfits == 1);
+        brains[1][0x69ac] = 0, crowd::tick(me, true); OK(crowd::was_flag == 0 && crowd::outfits == 2);  // seen at the very next tick, not a second later
+        brains[1][0x69ac] = 1, crowd::tick(me, true); OK(crowd::was_flag == 1 && crowd::outfits == 3);
+        crowd::tick(me, true); OK(crowd::outfits == 3);  // the same again: no new line
+        w.says = 0xabc, g_now += 0.6, crowd::tick(me, true); OK(crowd::counts[1].lines == 1 && crowd::counts[1].insults == 1 && crowd::counts[1].said[0xabc] == 1 && std::fabs(crowd::counts[1].time - 0.6) < 0.01);
+        g_now += 0.6, crowd::tick(me, true); OK(crowd::counts[1].lines == 1);  // the same line still being said
+        w.says = 0, g_now += 0.6, crowd::tick(me, true), w.says = 0xabc, g_now += 0.6, crowd::tick(me, false); OK(crowd::counts[1].lines == 1 && crowd::counts[0].lines == 1);  // the swap is off: counted apart
+        OK(!memcmp(still.peds, w.peds, sizeof w.peds) && brains[1][0x69ac] == 1);  // reads only
+        crowd::summary();
+        g_loading = true, crowd::tick(me, true), g_loading = false; OK(crowd::speaking.empty() && crowd::was_flag == -1);
+        w = {};
+    }
+    g_host = before, g_lucia[0] = was;
+    for (auto& c : crowd::counts) c = {};
+    crowd::rules.clear(), crowd::nude_points.clear(), crowd::outfits = crowd::told = 0, crowd::forget();
 }
 void owners_checks()
 {
@@ -1915,6 +2004,7 @@ int main(int c, char** a)
     nude_checks();
     character_checks(out);
     owners_checks();
+    crowd_checks();
     others_checks();
     pause_checks();
     copy_checks(out, 0), copy_checks(out, 1), jason_checks(out);

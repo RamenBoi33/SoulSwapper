@@ -56,6 +56,7 @@ bool ask(uint64_t native)
 struct Config {
     bool enabled = true, camera = true;
     bool remember_salon = false;  // 0.10.0 test: the game's own hair and makeup, never her remembered salon choices
+    bool log_reactions = false;   // what the people around say and what the game makes of the outfit, into the log (crowd.hpp)
     rule::Settings rule;
     std::map<uint32_t, float> sliders;  // over the salon woman's proportions
 };
@@ -137,6 +138,8 @@ void read_ini(bool first)
             c.camera = val != "0";
         else if (key == "remember_salon")
             c.remember_salon = val == "1";
+        else if (key == "log_reactions")
+            c.log_reactions = val == "1";
         else if (key == "menu_key" || key == "add_key") {
             if (const uint32_t k = key_of(val))
                 (key == "menu_key" ? g_menu_key : g_add_key).store(k);
@@ -157,8 +160,8 @@ void read_ini(bool first)
     if (!first)
         set_shape();
     ++g_rev;
-    logf("settings %s: enabled %d, tattoos hidden %d, %zu pieces never on, %zu proportions of yours over %zu of hers; salon choices %s", first ? "read" : "read again", c.enabled,
-         c.rule.hide_tattoos, c.rule.drop.size(), c.sliders.size(), g_body.size(), c.remember_salon ? "remembered" : "left to the game");
+    logf("settings %s: enabled %d, tattoos hidden %d, %zu pieces never on, %zu proportions of yours over %zu of hers; salon choices %s%s", first ? "read" : "read again", c.enabled,
+         c.rule.hide_tattoos, c.rule.drop.size(), c.sliders.size(), g_body.size(), c.remember_salon ? "remembered" : "left to the game", c.log_reactions ? "; people's reactions are logged" : "");
 }
 void read_memory()
 {
@@ -864,6 +867,7 @@ void hold_donor()
 #include "copy.hpp"
 #include "owners.hpp"
 #include "both.hpp"
+#include "crowd.hpp"
 #include "menu.hpp"
 
 // ---- The tick
@@ -1450,6 +1454,11 @@ void run()
         const Side one(side);
         run_one(missed);
     }
+    if (const uintptr_t me = g_cfg.log_reactions ? player_ptr() : 0; me && side_of(me) >= 0) {
+        const Side one(side_of(me));
+        crowd::tick(me, g_cfg.enabled && !g_plain);
+    } else
+        crowd::forget();
     if (!g_cfg.enabled || g_loading || g_saving)
         return;
     eyes_follow_both(GetTickCount64() / 1000.0, 0.25);  // the sleeping one, a preview: the same eye colour

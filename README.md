@@ -118,6 +118,7 @@ both keep their looks whoever you play.
 | `the old modelswap.asi is still in the plugins folder` | Delete `plugins\modelswap.asi` |
 | `the game's routine at ... is changed already, by another mod` | The two mods cannot be on together |
 | A woman says "proportions only" | Her head is not a separate piece in the game, so only her proportions can come across |
+| People react as if she were nude | Set `log_reactions = 1` in `soulswapper.ini`, play until it happens, then open an issue with the log. It changes nothing in the game |
 | A woman has no areolas | Turn up **Areolas** on the Skin tab. The game may not have made hers yet when she was saved |
 
 Still stuck? Open an issue and add the log.
